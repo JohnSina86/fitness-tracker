@@ -19,8 +19,8 @@ export interface MigrateHooks {
 
 /**
  * Applies pending migrations in order, each inside its own transaction together
- * with the `user_version` bump, so a failure leaves the database at the last
- * fully applied version.
+ * with the `user_version` bump. A failure leaves the database at the last fully
+ * applied version; the thrown DbError says which versions were applied.
  */
 export async function migrate(
   db: Db,
@@ -39,14 +39,16 @@ export async function migrate(
 
   await hooks.beforeMigrate?.(from, to);
 
+  let appliedThrough = from;
   for (const m of pending) {
     try {
       await db.tx(async (t) => {
         await m.up(t);
         await t.execute(`PRAGMA user_version = ${m.version}`);
       });
+      appliedThrough = m.version;
     } catch (cause) {
-      throw new DbError(`Migration ${m.version} (${m.name}) failed`, 'migration_failed', cause);
+      throw new DbError(`Migration ${m.version} (${m.name}) failed`, 'migration_failed', cause, { from, to, failedVersion: m.version, appliedThrough });
     }
   }
   return { from, to };

@@ -26,6 +26,7 @@ export const initial: Migration = {
         notify_time TEXT NOT NULL DEFAULT '09:00' CHECK (notify_time GLOB '[0-2][0-9]:[0-5][0-9]'),
         notify_enabled INTEGER NOT NULL DEFAULT 1 CHECK (notify_enabled IN (0,1)),
         reduced_motion INTEGER NOT NULL DEFAULT 0 CHECK (reduced_motion IN (0,1)),
+        tutorial_seen INTEGER NOT NULL DEFAULT 0 CHECK (tutorial_seen IN (0,1)),
         created_local_date TEXT NOT NULL,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
@@ -62,7 +63,6 @@ export const initial: Migration = {
         rep_max INTEGER NOT NULL CHECK (rep_max >= rep_min),
         benchmark TEXT CHECK (benchmark IS NULL OR benchmark IN ('squat','bench','deadlift','ohp')),
         archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1)),
-        current_revision_id TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         CHECK (benchmark IS NULL OR (equipment = 'barbell' AND tracking_mode = 'weighted')),
@@ -77,6 +77,7 @@ export const initial: Migration = {
       );
 
       -- Snapshot of the attributes that change how history is interpreted.
+      -- The current revision is the highest "revision" number for the exercise.
       CREATE TABLE exercise_revision (
         id TEXT PRIMARY KEY,
         exercise_id TEXT NOT NULL REFERENCES exercise(id) ON DELETE CASCADE,
@@ -87,7 +88,8 @@ export const initial: Migration = {
         benchmark TEXT,
         muscles_json TEXT NOT NULL,
         created_at TEXT NOT NULL,
-        UNIQUE (exercise_id, revision)
+        UNIQUE (exercise_id, revision),
+        UNIQUE (exercise_id, id)
       );
 
       CREATE TABLE workout (
@@ -106,15 +108,18 @@ export const initial: Migration = {
       CREATE INDEX workout_local_date ON workout(local_date);
       CREATE INDEX workout_status ON workout(status);
 
+      -- (exercise_id, exercise_revision_id) is a composite FK, so an entry can
+      -- never pair exercise A with a revision that belongs to exercise B.
       CREATE TABLE workout_exercise (
         id TEXT PRIMARY KEY,
         workout_id TEXT NOT NULL REFERENCES workout(id) ON DELETE CASCADE,
         position INTEGER NOT NULL,
         exercise_id TEXT NOT NULL REFERENCES exercise(id),
-        exercise_revision_id TEXT NOT NULL REFERENCES exercise_revision(id),
+        exercise_revision_id TEXT NOT NULL,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
-        UNIQUE (workout_id, position)
+        UNIQUE (workout_id, position),
+        FOREIGN KEY (exercise_id, exercise_revision_id) REFERENCES exercise_revision(exercise_id, id)
       );
       CREATE INDEX workout_exercise_exercise ON workout_exercise(exercise_id);
 
@@ -147,27 +152,41 @@ export const initial: Migration = {
         updated_at TEXT NOT NULL
       );
 
+      -- One series per stretch of time under one report calendar. Switching the
+      -- calendar closes the current series (end_date = yesterday) and opens a new one.
+      CREATE TABLE report_series (
+        id TEXT PRIMARY KEY,
+        calendar TEXT NOT NULL CHECK (calendar IN ('gregorian','jalali')),
+        start_date TEXT NOT NULL,
+        end_date TEXT,
+        created_at TEXT NOT NULL,
+        CHECK (end_date IS NULL OR end_date >= start_date)
+      );
+
       CREATE TABLE report (
         id TEXT PRIMARY KEY,
+        series_id TEXT NOT NULL REFERENCES report_series(id) ON DELETE CASCADE,
         calendar TEXT NOT NULL CHECK (calendar IN ('gregorian','jalali')),
         period_key TEXT NOT NULL,
         period_start TEXT NOT NULL,
         period_end TEXT NOT NULL,
         state TEXT NOT NULL CHECK (state IN ('insufficient','complete','stale')),
         calc_version INTEGER NOT NULL,
+        rules_key TEXT NOT NULL,
         inputs_json TEXT NOT NULL,
         source_fingerprint TEXT NOT NULL,
         results_json TEXT NOT NULL,
         computed_at TEXT NOT NULL,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
-        UNIQUE (calendar, period_key)
+        UNIQUE (series_id, period_key)
       );
 
       CREATE TABLE report_revision (
         id TEXT PRIMARY KEY,
         report_id TEXT NOT NULL REFERENCES report(id) ON DELETE CASCADE,
         calc_version INTEGER NOT NULL,
+        rules_key TEXT NOT NULL,
         inputs_json TEXT NOT NULL,
         source_fingerprint TEXT NOT NULL,
         results_json TEXT NOT NULL,

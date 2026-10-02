@@ -25,7 +25,7 @@ The project folder is empty, so this is a new build. Rev 2 incorporates an exter
 |---|---|
 | Architecture | React + Capacitor APK with on-device SQLite. No Python, no server. |
 | Users | One user per phone, no auth. |
-| Calendar | Report calendar is chosen at onboarding, defaulting from language (fa → Jalali, en → Gregorian). It's stored separately from language. Changing it starts a new report series (with a warning); old reports keep their own calendar. |
+| Calendar | Report calendar is chosen at onboarding, defaulting from language (fa → Jalali, en → Gregorian). It's stored separately from language. Reports belong to a **report series** (`report_series`: calendar, start_date, end_date). Onboarding opens the first series; a calendar switch atomically closes the open series at yesterday and opens a new one from today. A period whose start is before its series' start_date is "insufficient: started mid-month". Switching back later creates a third series; nothing is merged. |
 | Monthly report | Shows **strength**, **cardio load** and **consistency** separately, plus an optional **"Training Score"** composite from the bias slider. The composite's rules are published in-app and it is marked non-comparable when its inputs change. No age adjustment. Strength targets are labelled "app targets", not norms. |
 | Report access | A month's report becomes available from the 1st of the following month (not just that one day). Once generated, history is always viewable. No mid-month scores. |
 | Eligibility | Weeks start Sat (Jalali) or Mon (Gregorian). A week counts if ≥4 of its days are in the month. **Only in-month dates count.** Each counted week needs ≥2 **distinct workout days**, otherwise scores are refused and only the consistency breakdown is shown. |
@@ -66,7 +66,8 @@ Rules that apply to every table:
 - Multi-row writes run in one transaction.
 
 Tables:
-- `profile` (1 row): name, dob, height_cm, sex `M|F`, language, report_calendar `gregorian|jalali`, training_score_bias (0–1, step 0.1), notify_time, reduced_motion, created_local_date
+- `profile` (1 row): name, dob, height_cm, sex `M|F`, language, report_calendar `gregorian|jalali`, training_score_bias (0–1, step 0.1), cardio_target_weekly, notify_time, notify_enabled, reduced_motion, tutorial_seen, created_local_date
+- `report_series` (id, calendar, start_date, end_date NULL while open). See the Calendar decision.
 - `resting_hr` (effective_date, bpm). Effective-dated, so a change doesn't rewrite past load.
 - `checkin` (local_date UNIQUE). Every field is nullable, so missing values stay missing:
   - sleep_h (last night)
@@ -84,7 +85,7 @@ Tables:
   - benchmark `squat|bench|deadlift|ohp|null` (only allowed when equipment = barbell and mode = weighted), archived
 
   `exercise_muscle` (primary/secondary): resistance needs ≥1 primary; cardio is optional.
-- `exercise_revision`: a snapshot of benchmark/muscles/mode whenever those change. Each workout entry references the revision used, so editing an exercise never reinterprets history.
+- `exercise_revision`: a snapshot of type/mode/equipment/benchmark/muscles whenever those change; the current revision is the highest `revision` for the exercise (no separate pointer to keep consistent). `UNIQUE (exercise_id, id)` so that `workout_exercise (exercise_id, exercise_revision_id)` can be a **composite FK**: an entry can never pair exercise A with exercise B's revision. Creating a revision and editing the exercise happen in one transaction.
 - `workout`: status `draft|completed`, started_at (UTC), local_date, tz_name, source_workout_id (when it's a repeat), notes. Report membership is decided by **local_date**.
 - `workout_exercise` (position, exercise_revision_id)
 - `set_entry`:
@@ -94,10 +95,14 @@ Tables:
   - excluded_from_estimates
 - `cardio_entry`: planned_duration, duration_min, avg_hr (nullable; **never copied from a past session**), hr_flag
 - `report`:
-  - calendar, period_key, period_start/end, state `insufficient|complete|stale`, calc_version
-  - inputs_json (bias, benchmark set, resting HR used, standards), source_fingerprint, results_json, computed_at
-  - `report_revision` keeps prior values when a recompute changes them
-- Migrations run in order, versioned by `user_version`. Each runs in a transaction, and the DB file is copied before migrating. A failure rolls back and shows a recovery screen offering raw export.
+  - series_id, calendar, period_key (UNIQUE per series), period_start/end, state `insufficient|complete|stale`, calc_version
+  - **rules_key**: hash of every scale-changing input — calc_version, bias, cardio target, strength targets, benchmark set. Two reports are comparable iff their rules_key matches.
+  - inputs_json (the above plus resting HR used, bodyweight basis), **source_fingerprint = hash of the canonical content** of every row that feeds the report (workouts, entries, sets, check-ins in range, resting HR), never of IDs/updated_at
+  - results_json, computed_at; `report_revision` keeps prior values when a recompute changes them
+  - **Settings semantics:** a report keeps the rules it was computed under; changing bias/target/standards does *not* rewrite history, it just breaks comparability going forward. Settings → "Recompute all reports under current rules" is an explicit action that creates revisions. Source-data edits (a workout or check-in in the period, an effective-dated resting HR covering it) mark the report `stale` and it is recomputed on next open.
+  - **Import:** every imported report row is marked `stale` (imported calculations are untrusted caches) and recomputed on next open.
+- Migrations run in order, versioned by `user_version`. Each runs in its own transaction with the version bump. **Startup wires the `beforeMigrate` hook**: when `from > 0`, a schema-agnostic raw dump (`Db.exportRaw`) is written to app-private storage before anything runs. On failure the recovery screen states exactly which versions were applied (`from → appliedThrough`, failed at N), offers Retry and **Export raw data** (share sheet), and never claims "nothing changed" when earlier migrations committed.
+- **Connection concurrency:** all top-level operations on the connection are serialized by a FIFO lock; `tx` hands the callback an executor bound to that transaction, and only calls through that executor join it. Autosave, import, migration and ordinary repo writes all go through this.
 - Drafts autosave on every set edit, and an in-progress draft is resumed on launch.
 
 ## Domain rules (`src/domain`, policy constants versioned in `policy.ts`)
@@ -117,7 +122,8 @@ Tables:
 
 **Eligibility and consistency:**
 - Periods come from `periods.ts` (calendar-aware, explicit boundaries persisted).
-- Workout day = a distinct local_date with a completed workout containing ≥1 working set or cardio entry.
+- **Performed-entry predicate** (mode-specific, defined once in `domain/performed.ts` and used by completion, eligibility, estimates, body state and import validation): a set is performed iff `set_type = 'working'` and, by mode — weighted/per_hand/bodyweight/assisted: `reps IS NOT NULL` (0 = a failed attempt, still performed) and `load_kg IS NOT NULL`; hold: `seconds IS NOT NULL`. A cardio entry is performed iff `duration_min IS NOT NULL`. Planned-only rows are never performed.
+- Workout day = a distinct local_date with a **completed** workout containing ≥1 **performed** entry. Completing a workout requires ≥1 performed entry; import rejects a completed workout without one. Eligibility is fed by a query that applies the predicate, not by raw workout dates.
 - Consistency is always shown ("3 of 4 weeks met 2+ days").
 - A month whose period starts before `profile.created_local_date` is "insufficient: started mid-month".
 
@@ -133,7 +139,7 @@ Tables:
 - Strength index = mean of the lift indices. It needs ≥2 lifts, otherwise `insufficient_data` with reasons (**never 0**), and it carries a coverage value.
 - Clamped to [0, 100].
 
-**Cardio load index:** min(100, 100·mean weekly TRIMP / target). The target defaults to 300, explicitly labelled a product choice. It's editable in settings, and editing it marks reports stale.
+**Cardio load index:** min(100, 100·mean weekly TRIMP / target). The target defaults to 300, explicitly labelled a product choice. It's editable in settings; editing it does **not** touch existing reports (they keep the target in their `rules_key`), it only breaks comparability for later reports unless the user runs the explicit "Recompute all under current rules" action.
 
 **Training Score:**
 - round(b·S + (1−b)·C).
@@ -142,14 +148,14 @@ Tables:
 
 **Trends:**
 - Per-lift e1RM lines are the primary chart.
-- Training Score and Strength Index points are only connected when bias, benchmark set and calc_version match. Otherwise the line breaks with a "rules changed" marker.
+- Training Score, Strength Index and Cardio Load Index points are only connected when the reports' `rules_key` matches (calc_version, bias, cardio target, strength targets, benchmark set). Otherwise the line breaks with a "rules changed" marker.
 
 **Report lifecycle:**
 - On open (from the 1st onward), it computes any closed months not yet computed.
-- For existing reports it compares `source_fingerprint`, a hash of the relevant row IDs and updated_at values plus inputs. A mismatch moves the report to `stale`; it is then recomputed, a revision is saved, and "revised on …" is shown.
-- Import and settings changes affecting inputs (resting HR, targets, bias) trigger the same check.
+- For existing reports it recomputes `source_fingerprint` from the **canonical content** of the source rows in the period (workout dates/status, performed sets and cardio entries, check-ins, the effective resting HR), never from IDs or updated_at. A mismatch moves the report to `stale`; it is then recomputed **under the report's own retained rules** (its `rules_key` inputs), a revision is saved, and "revised on …" is shown.
+- Import marks every imported report `stale` unconditionally. Settings changes (bias, cardio target, standards) never mark reports stale and never recompute; applying current settings to history is only the explicit "Recompute all under current rules" action.
 
-**Progression** (resistance; uses the working sets of the last completed session of that exercise; first match wins):
+**Progression** (resistance; uses the performed working sets of the last completed session of that exercise — a recorded 0 reps/seconds is a failed attempt and counts, only null is skipped; first match wins):
 1. Any working set has reps < rep_min: reduce load by max(1 increment, 5%), rounded **down** to the increment, floor 0.
 2. All working sets reached rep_max and max RPE ≤ 8.5: +1 increment, reps reset to rep_min.
 3. Max RPE ≤ 7: +1 increment, same reps.
@@ -188,9 +194,11 @@ Every suggestion shows a one-line reason and can be overridden. Cardio pre-fills
 
 ## Platform behavior
 **Notifications:**
-- Dated one-shot local notifications for the next 14 days, inexact ("around 09:00").
-- Separate ID ranges for the daily check-in and the monthly report (the report notice falls on the calendar-correct 1st). Completing a check-in cancels only that day's check-in reminder.
-- Reconciled on launch, resume, settings change, import and check-in save. The day-14 reminder text asks the user to open the app to keep reminders going.
+- Dated one-shot local notifications for the next 14 days, **explicitly inexact** (`isExactNotification: false`; the plugin's default is exact and would open the exact-alarm settings page).
+- **Date-stable IDs**: `1 000 000 + dayNumber` for check-ins, `2 000 000 + dayNumber` for the report notice, so "cancel today's reminder" targets the right one whenever the schedule was built. Completing a check-in cancels only today's check-in ID.
+- The report notice targets **this month's 1st if its time is still ahead**, else next month's 1st; it is never dropped by check-in activity.
+- Reconciliation is **serialized** (FIFO lock) with a generation counter: superseded runs are discarded before they schedule anything, and completion state is read inside the serialized run. It is **selective** (`platform/notificationPlan.ts`, pure and unit-tested): pending notifications that are still desired are kept (re-scheduled in place if their time **or content signature** — language, copy version — changed); a pending notification whose scheduled time **has actually passed** is kept, never re-worded, when the rules still want it (today's reminder while today is incomplete; the current period's report notice), because overdue does not mean delivered; only obsolete ones are cancelled. Reconciled on launch, resume, settings change, import and check-in save. The day-14 reminder text asks the user to open the app to keep reminders going.
+- Settings shows the permission state and the "notifications are blocked" explanation when reminders are on but permission is denied; refreshed on resume.
 - Requests POST_NOTIFICATIONS on Android 13+. If denied, an in-app banner explains how to enable it.
 - Verify reboot and clock-change behavior on a device.
 

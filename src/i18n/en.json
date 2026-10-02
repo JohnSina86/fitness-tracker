@@ -9,9 +9,11 @@
   },
   "db": {
     "openFailed": "The database could not be opened.",
-    "migrationFailed": "The database could not be upgraded. Your data has not been changed.",
+    "migrationFailed": "Upgrading the database to version {{failed}} failed. Your data has not been changed.",
+    "migrationFailedPartial": "Upgrading the database failed at version {{failed}}. Versions {{from}} → {{applied}} were applied; your data is intact at version {{applied}}. A copy from before the upgrade was saved in the app's private storage.",
     "foreignKeysOff": "Database integrity checks are off on this device. Refusing to continue.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "exportRaw": "Export raw data"
   },
   "onboarding": {
     "title": "Set up your profile",
@@ -53,6 +55,7 @@
     "reducedMotion": "Reduce motion",
     "reducedMotionHint": "Turns off glitch and pulse effects on the body model.",
     "calendarWarning": "Changing the report calendar starts a new report series. Existing reports keep their calendar.",
+    "calendarBackdated": "Today's date is before the current report series started (was the phone's clock changed?). The calendar wasn't switched.",
     "restingHrUpdate": "Update resting HR (from today)",
     "saved": "Saved",
     "about": "About",

@@ -1,3 +1,12 @@
+/* Self-hosted fonts (SIL OFL; licence texts in /fonts). No remote requests. */
+@font-face { font-family: "Rajdhani"; font-weight: 500; font-display: swap; src: url("/fonts/rajdhani-500.woff2") format("woff2"); }
+@font-face { font-family: "Rajdhani"; font-weight: 600; font-display: swap; src: url("/fonts/rajdhani-600.woff2") format("woff2"); }
+@font-face { font-family: "Rajdhani"; font-weight: 700; font-display: swap; src: url("/fonts/rajdhani-700.woff2") format("woff2"); }
+@font-face { font-family: "Chakra Petch"; font-weight: 400; font-display: swap; src: url("/fonts/chakra-petch-400.woff2") format("woff2"); }
+@font-face { font-family: "Chakra Petch"; font-weight: 600; font-display: swap; src: url("/fonts/chakra-petch-600.woff2") format("woff2"); }
+@font-face { font-family: "Vazirmatn"; font-weight: 400; font-display: swap; src: url("/fonts/vazirmatn-400.woff2") format("woff2"); }
+@font-face { font-family: "Vazirmatn"; font-weight: 600; font-display: swap; src: url("/fonts/vazirmatn-600.woff2") format("woff2"); }
+
 /* ------------------------------------------------------------------
    Theme: cyberpunk (ui-styles v1.2, tokens-hightech.md)
    Token block pasted verbatim from the skill, then app-level additions

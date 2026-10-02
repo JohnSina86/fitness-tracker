@@ -49,17 +49,22 @@ export function suggestNext(spec: ExerciseSpec, lastWorkingSets: WorkingSet[]): 
   const P = POLICY.progression;
   const inc = spec.incrementKg > 0 ? spec.incrementKg : POLICY.equipmentIncrementKg.other;
 
+  // A recorded 0 is a failed attempt and counts; only null (not performed) is skipped.
   if (spec.mode === 'hold') {
-    const sets = lastWorkingSets.filter((s) => s.seconds !== null && s.seconds > 0);
+    const sets = lastWorkingSets.filter((s) => s.seconds !== null);
     if (!sets.length) return null;
     const last = sets[sets.length - 1]!;
     const maxRpe = Math.max(...sets.map((s) => s.rpe ?? P.assumedRpe));
+    const best = Math.max(...sets.map((s) => s.seconds as number));
+    if (sets.some((s) => (s.seconds as number) === 0)) {
+      return { seconds: Math.max(P.holdIncrementSec, best - P.holdIncrementSec), rule: 'hold_repeat' };
+    }
     return maxRpe <= P.rpeTopOfRangeMax
       ? { seconds: last.seconds! + P.holdIncrementSec, rule: 'hold_increase' }
       : { seconds: last.seconds!, rule: 'hold_repeat' };
   }
 
-  const sets = lastWorkingSets.filter((s) => s.reps !== null && s.reps > 0);
+  const sets = lastWorkingSets.filter((s) => s.reps !== null);
   if (!sets.length) return null;
   const last = sets[sets.length - 1]!;
   const load = snapNearest(last.loadKg ?? 0, inc);

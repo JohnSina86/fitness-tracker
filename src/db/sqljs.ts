@@ -1,19 +1,20 @@
 import initSqlJs, { type Database, type SqlValue } from 'sql.js';
+import { Lock } from './lock';
 import type { Db, DbExecutor, SqlParam } from './types';
 
 /**
  * In-memory SQLite via sql.js. Used by unit tests (real SQLite engine in Node)
  * and as a dev fallback. Not used on the device.
  */
-class SqlJsExecutor implements DbExecutor {
-  constructor(protected readonly db: Database) {}
+class Raw {
+  constructor(readonly db: Database) {}
 
-  async run(sql: string, params: SqlParam[] = []) {
+  run(sql: string, params: SqlParam[] = []) {
     this.db.run(sql, params as SqlValue[]);
     return { changes: this.db.getRowsModified() };
   }
 
-  async query<T extends object = Record<string, unknown>>(sql: string, params: SqlParam[] = []): Promise<T[]> {
+  query<T extends object>(sql: string, params: SqlParam[] = []): T[] {
     const stmt = this.db.prepare(sql);
     try {
       stmt.bind(params as SqlValue[]);
@@ -25,44 +26,79 @@ class SqlJsExecutor implements DbExecutor {
     }
   }
 
-  async execute(sql: string) {
+  execute(sql: string) {
     this.db.exec(sql);
   }
 }
 
-class SqlJsDb extends SqlJsExecutor implements Db {
-  private depth = 0;
+/** Executor handed to a `tx` callback: direct access, no locking, nested tx joins. */
+class TxExecutor implements DbExecutor {
+  constructor(private readonly raw: Raw) {}
+  async run(sql: string, params?: SqlParam[]) {
+    return this.raw.run(sql, params);
+  }
+  async query<T extends object = Record<string, unknown>>(sql: string, params?: SqlParam[]) {
+    return this.raw.query<T>(sql, params);
+  }
+  async execute(sql: string) {
+    this.raw.execute(sql);
+  }
+  tx<T>(fn: (t: DbExecutor) => Promise<T>): Promise<T> {
+    return fn(this);
+  }
+}
 
-  async tx<T>(fn: (t: DbExecutor) => Promise<T>): Promise<T> {
-    if (this.depth > 0) {
-      this.depth += 1;
+class SqlJsDb implements Db {
+  private readonly lock = new Lock();
+  private readonly raw: Raw;
+
+  constructor(db: Database) {
+    this.raw = new Raw(db);
+  }
+
+  run(sql: string, params?: SqlParam[]) {
+    return this.lock.run(async () => this.raw.run(sql, params));
+  }
+
+  query<T extends object = Record<string, unknown>>(sql: string, params?: SqlParam[]) {
+    return this.lock.run(async () => this.raw.query<T>(sql, params));
+  }
+
+  execute(sql: string) {
+    return this.lock.run(async () => this.raw.execute(sql));
+  }
+
+  tx<T>(fn: (t: DbExecutor) => Promise<T>): Promise<T> {
+    return this.lock.run(async () => {
+      this.raw.execute('BEGIN');
       try {
-        return await fn(this);
-      } finally {
-        this.depth -= 1;
+        const out = await fn(new TxExecutor(this.raw));
+        this.raw.execute('COMMIT');
+        return out;
+      } catch (e) {
+        this.raw.execute('ROLLBACK');
+        throw e;
       }
-    }
-    this.depth = 1;
-    this.db.exec('BEGIN');
-    try {
-      const out = await fn(this);
-      this.db.exec('COMMIT');
-      return out;
-    } catch (e) {
-      this.db.exec('ROLLBACK');
-      throw e;
-    } finally {
-      this.depth = 0;
-    }
+    });
   }
 
   async close() {
-    this.db.close();
+    this.raw.db.close();
   }
 
-  /** Raw bytes of the database file (for tests and exports). */
+  exportRaw(): Promise<string> {
+    return this.lock.run(async () => {
+      const tables = this.raw.query<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
+      const out: Record<string, unknown[]> = {};
+      for (const t of tables) out[t.name] = this.raw.query(`SELECT * FROM "${t.name}"`);
+      const ver = this.raw.query<{ user_version: number }>('PRAGMA user_version')[0]?.user_version ?? 0;
+      return JSON.stringify({ kind: 'raw-dump', userVersion: ver, exportedAt: new Date().toISOString(), tables: out });
+    });
+  }
+
+  /** Raw bytes of the database file (for tests). */
   export(): Uint8Array {
-    return this.db.export();
+    return this.raw.db.export();
   }
 }
 

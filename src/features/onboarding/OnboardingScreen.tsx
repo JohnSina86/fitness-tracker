@@ -6,6 +6,7 @@ import { Segmented } from '@/app/components/Segmented';
 import { useDb } from '@/app/db';
 import { useProfileStore } from '@/app/profileStore';
 import { profileRepo, restingHrRepo } from '@/db/repos/profile';
+import { seriesRepo } from '@/db/repos/series';
 import { isLocalDate } from '@/domain/calendar';
 import { ageAt } from '@/domain/trimp';
 import type { Calendar, Language, Sex } from '@/domain/types';
@@ -61,6 +62,7 @@ export function OnboardingScreen() {
           createdLocalDate: today,
         });
         if (restingHr !== null) await restingHrRepo.set(tx, today, restingHr);
+        await seriesRepo.start(tx, calendar, today);
         return p;
       });
       setProfile(profile);

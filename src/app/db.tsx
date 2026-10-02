@@ -3,10 +3,18 @@ import { useTranslation } from 'react-i18next';
 import { openCapacitorDb } from '@/db/capacitor';
 import { prepareDb } from '@/db/open';
 import { DbError, type Db } from '@/db/types';
+import { shareText, stamp, writePrivateText } from '@/platform/files';
 
 const DbContext = createContext<Db | null>(null);
 
-type State = { status: 'loading' } | { status: 'ready'; db: Db } | { status: 'error'; error: unknown };
+type State = { status: 'loading' } | { status: 'ready'; db: Db } | { status: 'error'; error: unknown; db: Db | null };
+
+/** Durable copy of the raw data before any schema upgrade (skipped on a fresh install). */
+async function safetyExport(db: Db, from: number, to: number): Promise<void> {
+  if (from === 0) return;
+  const raw = await db.exportRaw();
+  await writePrivateText(`safety/pre-migration-v${from}-to-v${to}-${stamp()}.json`, raw);
+}
 
 export function DbProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>({ status: 'loading' });
@@ -14,12 +22,16 @@ export function DbProvider({ children }: { children: ReactNode }) {
 
   const open = useCallback(async () => {
     setState({ status: 'loading' });
+    let db: Db | null = null;
     try {
-      const db = await prepareDb(await openCapacitorDb());
+      db = await openCapacitorDb();
+      await prepareDb(db, (from, to) => safetyExport(db!, from, to));
+      // Dev-only console access for seeding and inspection: `__db.query('SELECT …')`.
+      if (import.meta.env.DEV) (window as unknown as { __db: Db }).__db = db;
       setState({ status: 'ready', db });
     } catch (error) {
       console.error(error);
-      setState({ status: 'error', error });
+      setState({ status: 'error', error, db });
     }
   }, []);
 
@@ -30,13 +42,27 @@ export function DbProvider({ children }: { children: ReactNode }) {
   if (state.status === 'loading') return <div className="screen"><p>{t('common.loading')}</p></div>;
   if (state.status === 'error') {
     const e = state.error;
-    const key = e instanceof DbError ? ({ open_failed: 'db.openFailed', migration_failed: 'db.migrationFailed', foreign_keys_off: 'db.foreignKeysOff' } as const)[e.code] : 'db.openFailed';
+    let message = t('db.openFailed');
+    if (e instanceof DbError) {
+      if (e.code === 'foreign_keys_off') message = t('db.foreignKeysOff');
+      if (e.code === 'migration_failed') {
+        const { from = 0, failedVersion = 0, appliedThrough = 0 } = e.info;
+        message = appliedThrough > from ? t('db.migrationFailedPartial', { from, applied: appliedThrough, failed: failedVersion }) : t('db.migrationFailed', { failed: failedVersion });
+      }
+    }
+    const exportRaw = async () => {
+      if (!state.db) return;
+      await shareText(`fitness-tracker-raw-${stamp()}.json`, await state.db.exportRaw(), t('db.exportRaw'));
+    };
     return (
       <div className="screen stack" role="alert">
         <h1>{t('app.name')}</h1>
-        <p>{t(key)}</p>
+        <p>{message}</p>
         <pre className="muted" style={{ whiteSpace: 'pre-wrap', fontSize: '0.75rem' }}>{String(e instanceof Error ? (e.cause ?? e.message) : e)}</pre>
-        <button className="cyber-btn" onClick={() => void open()}>{t('db.retry')}</button>
+        <div className="row">
+          <button className="cyber-btn" onClick={() => void open()}>{t('db.retry')}</button>
+          {state.db && <button className="cyber-btn ghost" onClick={() => void exportRaw()}>{t('db.exportRaw')}</button>}
+        </div>
       </div>
     );
   }

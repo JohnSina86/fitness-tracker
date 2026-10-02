@@ -13,6 +13,10 @@ describe('suggestNext — weighted', () => {
     // 5% of 105 = 5.25 → 99.75 → snapped down to 97.5
     expect(suggestNext(bar, sets(3, 5, 105, 9))).toEqual({ loadKg: 97.5, reps: 8, rule: 'missed_reps_reduce' });
   });
+  it('a recorded zero-rep attempt is a failure, not a skipped set (R08)', () => {
+    const r = suggestNext(bar, [...sets(1, 12, 100, 8), { reps: 0, loadKg: 100, seconds: null, rpe: 10 }]);
+    expect(r).toEqual({ loadKg: 95, reps: 8, rule: 'missed_reps_reduce' });
+  });
   it('rule 1 wins over low RPE', () => {
     expect(suggestNext(bar, sets(3, 6, 100, 6))).toMatchObject({ rule: 'missed_reps_reduce', loadKg: 95 });
   });

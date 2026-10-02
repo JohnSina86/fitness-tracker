@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { CapacitorSQLite, SQLiteConnection, type SQLiteDBConnection } from '@capacitor-community/sqlite';
+import { Lock } from './lock';
 import { DbError, type Db, type DbExecutor, type SqlParam } from './types';
 
 export const DB_NAME = 'fittrack';
@@ -7,76 +8,112 @@ export const DB_NAME = 'fittrack';
 /**
  * Production adapter over @capacitor-community/sqlite.
  * Every statement is sent with `transaction = false`; transactions are managed
- * explicitly here so multi-statement writes are atomic. On web (jeep-sqlite),
- * the store is persisted to IndexedDB after each write.
+ * explicitly, and all top-level operations are serialized on the connection so
+ * nothing can interleave with an open transaction. On web (jeep-sqlite) the
+ * store is persisted to IndexedDB after each top-level write.
  */
-class CapacitorExecutor implements DbExecutor {
-  constructor(
-    protected readonly conn: SQLiteDBConnection,
-    protected readonly afterWrite: () => Promise<void>,
-  ) {}
+class Raw {
+  constructor(readonly conn: SQLiteDBConnection) {}
 
   async run(sql: string, params: SqlParam[] = []) {
     const res = await this.conn.run(sql, params as unknown[], false);
-    await this.afterWrite();
     return { changes: res.changes?.changes ?? 0 };
   }
 
-  async query<T extends object = Record<string, unknown>>(sql: string, params: SqlParam[] = []): Promise<T[]> {
+  async query<T extends object>(sql: string, params: SqlParam[] = []): Promise<T[]> {
     const res = await this.conn.query(sql, params as unknown[]);
     return (res.values ?? []) as T[];
   }
 
   async execute(sql: string) {
     await this.conn.execute(sql, false);
-    await this.afterWrite();
   }
 }
 
-class CapacitorDb extends CapacitorExecutor implements Db {
-  private depth = 0;
+class TxExecutor implements DbExecutor {
+  constructor(private readonly raw: Raw) {}
+  run(sql: string, params?: SqlParam[]) {
+    return this.raw.run(sql, params);
+  }
+  query<T extends object = Record<string, unknown>>(sql: string, params?: SqlParam[]) {
+    return this.raw.query<T>(sql, params);
+  }
+  execute(sql: string) {
+    return this.raw.execute(sql);
+  }
+  tx<T>(fn: (t: DbExecutor) => Promise<T>): Promise<T> {
+    return fn(this);
+  }
+}
+
+class CapacitorDb implements Db {
+  private readonly lock = new Lock();
+  private readonly raw: Raw;
 
   constructor(
     conn: SQLiteDBConnection,
     private readonly sqlite: SQLiteConnection,
     private readonly isWeb: boolean,
   ) {
-    super(conn, async () => {
-      if (this.isWeb && this.depth === 0) await this.sqlite.saveToStore(DB_NAME);
+    this.raw = new Raw(conn);
+  }
+
+  private async persist() {
+    if (this.isWeb) await this.sqlite.saveToStore(DB_NAME);
+  }
+
+  run(sql: string, params?: SqlParam[]) {
+    return this.lock.run(async () => {
+      const r = await this.raw.run(sql, params);
+      await this.persist();
+      return r;
     });
   }
 
-  async tx<T>(fn: (t: DbExecutor) => Promise<T>): Promise<T> {
-    if (this.depth > 0) {
-      this.depth += 1;
+  query<T extends object = Record<string, unknown>>(sql: string, params?: SqlParam[]) {
+    return this.lock.run(() => this.raw.query<T>(sql, params));
+  }
+
+  execute(sql: string) {
+    return this.lock.run(async () => {
+      await this.raw.execute(sql);
+      await this.persist();
+    });
+  }
+
+  tx<T>(fn: (t: DbExecutor) => Promise<T>): Promise<T> {
+    return this.lock.run(async () => {
+      await this.raw.conn.beginTransaction();
       try {
-        return await fn(this);
-      } finally {
-        this.depth -= 1;
+        const out = await fn(new TxExecutor(this.raw));
+        await this.raw.conn.commitTransaction();
+        await this.persist();
+        return out;
+      } catch (e) {
+        try {
+          await this.raw.conn.rollbackTransaction();
+        } catch {
+          /* already rolled back */
+        }
+        throw e;
       }
-    }
-    this.depth = 1;
-    await this.conn.beginTransaction();
-    try {
-      const out = await fn(this);
-      await this.conn.commitTransaction();
-      this.depth = 0;
-      if (this.isWeb) await this.sqlite.saveToStore(DB_NAME);
-      return out;
-    } catch (e) {
-      this.depth = 0;
-      try {
-        await this.conn.rollbackTransaction();
-      } catch {
-        /* already rolled back */
-      }
-      throw e;
-    }
+    });
   }
 
   async close() {
-    await this.conn.close();
-    await this.sqlite.closeConnection(DB_NAME, false);
+    await this.lock.run(async () => {
+      await this.raw.conn.close();
+      await this.sqlite.closeConnection(DB_NAME, false);
+    });
+  }
+
+  exportRaw(): Promise<string> {
+    return this.lock.run(async () => {
+      // The plugin's export carries the connection's constructor version, not the schema version.
+      const ver = (await this.raw.query<{ user_version: number }>('PRAGMA user_version'))[0]?.user_version ?? 0;
+      const res = await this.raw.conn.exportToJson('full');
+      return JSON.stringify({ kind: 'raw-dump', userVersion: Number(ver), exportedAt: new Date().toISOString(), plugin: res.export });
+    });
   }
 }
 

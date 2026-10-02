@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 import { ScaleField } from '@/app/components/ScaleField';
@@ -33,20 +33,27 @@ export function CheckinScreen() {
   const [fields, setFields] = useState<CheckinFields>(EMPTY);
   const [saved, setSaved] = useState<CheckinFields | null>(null);
   const [lastWeight, setLastWeight] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
+  /** Date whose data is currently shown; differs from `date` while a load is in flight. */
+  const [loadedDate, setLoadedDate] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const loadSeq = useRef(0);
+  const loading = loadedDate !== date;
 
+  // Results are bound to the date they were requested for; stale loads are discarded.
   const load = useCallback(async () => {
-    setLoading(true);
-    const [c, lw] = await Promise.all([checkinRepo.get(db, date), checkinRepo.latestWeightBefore(db, date, 30)]);
+    const seq = ++loadSeq.current;
+    const target = date;
+    setLoadedDate(null);
+    const [c, lw] = await Promise.all([checkinRepo.get(db, target), checkinRepo.latestWeightBefore(db, target, 30)]);
+    if (seq !== loadSeq.current) return;
     const f: CheckinFields = c ? { sleepH: c.sleepH, napH: c.napH, waterL: c.waterL, weightKg: c.weightKg, stress: c.stress, intake: c.intake } : EMPTY;
     setFields(f);
     setSaved(c ? f : null);
     setLastWeight(lw);
     setConfirming(false);
     setStatus('idle');
-    setLoading(false);
+    setLoadedDate(target);
   }, [db, date]);
 
   useEffect(() => {
@@ -75,16 +82,23 @@ export function CheckinScreen() {
   const filled = CHECKIN_FIELDS.filter((k) => fields[k] !== null).length;
 
   const save = async (force = false) => {
+    if (loading || status === 'saving') return;
     if (unusual.length && !force) {
       setConfirming(true);
       return;
     }
+    const target = loadedDate!;
+    const snapshot = fields;
+    const seqAtStart = loadSeq.current; // bumps on every date change / reload
     setStatus('saving');
-    const c = await checkinRepo.upsert(db, date, fields);
-    setSaved(fields);
-    setStatus('saved');
+    const c = await checkinRepo.upsert(db, target, snapshot);
+    if (target === today) await onCheckinSaved(db, profile, isCheckinComplete(c));
+    // The screen may have moved to another date (or reloaded) meanwhile: then this
+    // completion belongs to an obsolete generation and must not touch the UI.
+    if (loadSeq.current !== seqAtStart) return;
+    setSaved(snapshot);
+    setStatus((s) => (s === 'saving' ? 'saved' : s));
     setConfirming(false);
-    if (date === today) await onCheckinSaved(db, profile, isCheckinComplete(c));
   };
 
   return (
@@ -154,7 +168,7 @@ export function CheckinScreen() {
             </section>
           )}
 
-          <button type="button" className="cyber-btn" disabled={!dirty || status === 'saving'} onClick={() => void save()}>
+          <button type="button" className="cyber-btn" disabled={!dirty || loading || status === 'saving'} onClick={() => void save()}>
             {t('common.save')}
           </button>
         </>

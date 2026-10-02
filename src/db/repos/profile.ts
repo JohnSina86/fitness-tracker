@@ -14,6 +14,7 @@ export interface Profile {
   notifyTime: string;
   notifyEnabled: boolean;
   reducedMotion: boolean;
+  tutorialSeen: boolean;
   createdLocalDate: LocalDate;
   createdAt: string;
   updatedAt: string;
@@ -36,6 +37,7 @@ interface Row {
   notify_time: string;
   notify_enabled: number;
   reduced_motion: number;
+  tutorial_seen: number;
   created_local_date: string;
   created_at: string;
   updated_at: string;
@@ -53,6 +55,7 @@ const fromRow = (r: Row): Profile => ({
   notifyTime: r.notify_time,
   notifyEnabled: r.notify_enabled === 1,
   reducedMotion: r.reduced_motion === 1,
+  tutorialSeen: r.tutorial_seen === 1,
   createdLocalDate: r.created_local_date,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
@@ -70,6 +73,7 @@ const COLUMNS: Record<keyof ProfilePatch, string> = {
   notifyTime: 'notify_time',
   notifyEnabled: 'notify_enabled',
   reducedMotion: 'reduced_motion',
+  tutorialSeen: 'tutorial_seen',
 };
 
 const toSql = (v: unknown) => (typeof v === 'boolean' ? (v ? 1 : 0) : (v as string | number));

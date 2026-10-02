@@ -4,24 +4,38 @@ import { NumberField } from '@/app/components/NumberField';
 import { Segmented } from '@/app/components/Segmented';
 import { useDb } from '@/app/db';
 import { useProfile, useProfileStore } from '@/app/profileStore';
-import { restingHrRepo } from '@/db/repos/profile';
+import { profileRepo, restingHrRepo } from '@/db/repos/profile';
+import { seriesRepo, SeriesError } from '@/db/repos/series';
 import type { Calendar, Language } from '@/domain/types';
 import { fmtNum } from '@/i18n/format';
 import { clock } from '@/platform/clock';
+import { permissionState, type PermissionState } from '@/platform/notifications';
 
 export function SettingsScreen() {
   const { t } = useTranslation();
   const db = useDb();
   const profile = useProfile();
   const update = useProfileStore((s) => s.update);
+  const setProfile = useProfileStore((s) => s.set);
   const lang = profile.language;
 
   const [restingHr, setRestingHr] = useState<number | null>(null);
   const [savedMsg, setSavedMsg] = useState(false);
+  const [perm, setPerm] = useState<PermissionState>('unavailable');
+  const [calendarError, setCalendarError] = useState<string | null>(null);
 
   useEffect(() => {
     void restingHrRepo.effectiveAt(db, clock.get().today()).then(setRestingHr);
   }, [db]);
+
+  // Notification permission can change in Android settings; refresh when the app returns.
+  useEffect(() => {
+    const refresh = () => void permissionState().then(setPerm);
+    refresh();
+    const onVisible = () => document.visibilityState === 'visible' && refresh();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
 
   const flash = () => {
     setSavedMsg(true);
@@ -31,6 +45,22 @@ export function SettingsScreen() {
   const patch = async (p: Parameters<typeof update>[1]) => {
     await update(db, p);
     flash();
+  };
+
+  const switchCalendar = async (reportCalendar: Calendar) => {
+    if (reportCalendar === profile.reportCalendar) return;
+    if (!window.confirm(t('settings.calendarWarning'))) return;
+    try {
+      const p = await db.tx(async (tx) => {
+        await seriesRepo.switchCalendar(tx, reportCalendar, clock.get().today());
+        return profileRepo.update(tx, { reportCalendar });
+      });
+      setProfile(p);
+      setCalendarError(null);
+      flash();
+    } catch (e) {
+      setCalendarError(e instanceof SeriesError ? t('settings.calendarBackdated') : String(e));
+    }
   };
 
   const strengthPct = Math.round(profile.trainingScoreBias * 100);
@@ -54,15 +84,14 @@ export function SettingsScreen() {
         <Segmented<Calendar>
           label={t('onboarding.calendar')}
           value={profile.reportCalendar}
-          onChange={(reportCalendar) => {
-            if (reportCalendar !== profile.reportCalendar && window.confirm(t('settings.calendarWarning'))) void patch({ reportCalendar });
-          }}
+          onChange={(c) => void switchCalendar(c)}
           hint={t('settings.calendarWarning')}
           options={[
             { value: 'gregorian', label: t('onboarding.gregorian') },
             { value: 'jalali', label: t('onboarding.jalali') },
           ]}
         />
+        {calendarError && <p className="error" role="alert">{calendarError}</p>}
         <NumberField
           label={t('settings.restingHrUpdate')}
           unit={t('common.bpm')}
@@ -115,6 +144,9 @@ export function SettingsScreen() {
           <input id="notify" type="checkbox" checked={profile.notifyEnabled} onChange={(e) => void patch({ notifyEnabled: e.target.checked })} style={{ width: 24, height: 24 }} />
           <label htmlFor="notify">{t('settings.notifyEnabled')}</label>
         </div>
+        {profile.notifyEnabled && perm === 'denied' && (
+          <p className="error" role="alert">{t('notify.denied')}</p>
+        )}
         <div className="field">
           <label htmlFor="notify-time">{t('settings.notifyTime')}</label>
           <input id="notify-time" className="cyber-input" type="time" dir="ltr" value={profile.notifyTime} onChange={(e) => e.target.value && void patch({ notifyTime: e.target.value })} />

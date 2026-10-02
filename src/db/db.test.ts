@@ -3,6 +3,7 @@ import { assertForeignKeys, migrate, userVersion } from './migrate';
 import { MIGRATIONS } from './migrations';
 import { checkinRepo, isCheckinComplete } from './repos/checkin';
 import { profileRepo, restingHrRepo } from './repos/profile';
+import { seriesRepo } from './repos/series';
 import { openSqlJsDb, type SqlJsDb } from './sqljs';
 import type { Migration } from './types';
 
@@ -20,7 +21,7 @@ describe('migrations', () => {
     const tables = await db.query<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name");
     expect(tables.map((t) => t.name)).toEqual([
       'cardio_entry', 'checkin', 'exercise', 'exercise_muscle', 'exercise_revision', 'profile',
-      'report', 'report_revision', 'resting_hr', 'set_entry', 'workout', 'workout_exercise',
+      'report', 'report_revision', 'report_series', 'resting_hr', 'set_entry', 'workout', 'workout_exercise',
     ]);
   });
 
@@ -46,7 +47,7 @@ describe('migrations', () => {
         await t.run("INSERT INTO profile (id, name) VALUES (1, 'x')"); // violates NOT NULL
       },
     };
-    await expect(migrate(db, [...MIGRATIONS, bad])).rejects.toMatchObject({ code: 'migration_failed' });
+    await expect(migrate(db, [...MIGRATIONS, bad])).rejects.toMatchObject({ code: 'migration_failed', info: { from: 1, to: 2, failedVersion: 2, appliedThrough: 1 } });
     expect(await userVersion(db)).toBe(1);
     const t = await db.query("SELECT name FROM sqlite_master WHERE name = 'should_not_exist'");
     expect(t).toEqual([]);
@@ -90,6 +91,48 @@ describe('integrity', () => {
     expect(await db.query('SELECT * FROM exercise_muscle')).toEqual([]);
   });
 
+  it('an independent write cannot join an in-flight transaction (R01)', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const failing = db.tx(async (t) => {
+      await t.run("INSERT INTO resting_hr VALUES ('2026-01-01', 60, 't', 't')");
+      await gate; // transaction A is open and waiting
+      throw new Error('A fails');
+    });
+    // Independent write B, issued while A is open. It must wait for A, not join it.
+    const b = db.run("INSERT INTO resting_hr VALUES ('2026-02-01', 61, 't', 't')");
+    release();
+    await expect(failing).rejects.toThrow('A fails');
+    await b;
+    expect(await db.query<{ effective_date: string }>('SELECT effective_date FROM resting_hr')).toEqual([{ effective_date: '2026-02-01' }]);
+  });
+
+  it('nested tx joins the outer transaction', async () => {
+    await expect(
+      db.tx(async (t) => {
+        await t.run("INSERT INTO resting_hr VALUES ('2026-01-01', 60, 't', 't')");
+        await t.tx(async (t2) => {
+          await t2.run("INSERT INTO resting_hr VALUES ('2026-01-02', 61, 't', 't')");
+        });
+        throw new Error('outer fails');
+      }),
+    ).rejects.toThrow();
+    expect(await db.query('SELECT * FROM resting_hr')).toEqual([]);
+  });
+
+  it('composite FK forbids pairing an exercise with another exercise’s revision (R02)', async () => {
+    for (const id of ['a', 'b']) {
+      await db.run(
+        `INSERT INTO exercise (id, name, search_key, type, tracking_mode, equipment, increment_kg, rep_min, rep_max, created_at, updated_at)
+         VALUES ('${id}', '${id}', '${id}', 'resistance', 'weighted', 'barbell', 2.5, 5, 8, 't', 't')`,
+      );
+      await db.run(`INSERT INTO exercise_revision VALUES ('rev-${id}', '${id}', 1, 'resistance', 'weighted', 'barbell', NULL, '[]', 't')`);
+    }
+    await db.run("INSERT INTO workout VALUES ('w', 'draft', 't', NULL, '2026-10-01', 'UTC', NULL, NULL, 't', 't')");
+    await expect(db.run("INSERT INTO workout_exercise VALUES ('we', 'w', 0, 'a', 'rev-b', 't', 't')")).rejects.toThrow(/FOREIGN KEY/);
+    await expect(db.run("INSERT INTO workout_exercise VALUES ('we', 'w', 0, 'a', 'rev-a', 't', 't')")).resolves.toBeTruthy();
+  });
+
   it('tx rolls back all statements on failure', async () => {
     await expect(
       db.tx(async (t) => {
@@ -129,6 +172,40 @@ describe('profile + resting HR repos', () => {
     expect(await restingHrRepo.effectiveAt(db, '2026-06-01')).toBe(58);
     await restingHrRepo.set(db, '2026-06-01', 57);
     expect(await restingHrRepo.effectiveAt(db, '2026-09-01')).toBe(57);
+  });
+});
+
+describe('report series', () => {
+  beforeEach(() => migrate(db, MIGRATIONS));
+
+  it('switching closes the open series at yesterday and opens a new one today', async () => {
+    await seriesRepo.start(db, 'gregorian', '2026-09-01');
+    const s = await seriesRepo.switchCalendar(db, 'jalali', '2026-10-02');
+    expect(s).toMatchObject({ calendar: 'jalali', startDate: '2026-10-02', endDate: null });
+    expect(await seriesRepo.all(db)).toMatchObject([{ calendar: 'gregorian', endDate: '2026-10-01' }, { calendar: 'jalali' }]);
+  });
+
+  it('same-day switch with no reports replaces the series; with reports it keeps it (R16)', async () => {
+    const a = await seriesRepo.start(db, 'gregorian', '2026-10-02');
+    await seriesRepo.switchCalendar(db, 'jalali', '2026-10-02');
+    expect((await seriesRepo.all(db)).map((s) => s.calendar)).toEqual(['jalali']);
+    expect((await seriesRepo.all(db)).some((s) => s.id === a.id)).toBe(false);
+
+    const b = (await seriesRepo.current(db))!;
+    await db.run(
+      `INSERT INTO report (id, series_id, calendar, period_key, period_start, period_end, state, calc_version, rules_key, inputs_json, source_fingerprint, results_json, computed_at, created_at, updated_at)
+       VALUES ('r1', ?, 'jalali', 'j:1405-06', '2026-08-23', '2026-09-22', 'complete', 1, 'k', '{}', 'f', '{}', 't', 't', 't')`,
+      [b.id],
+    );
+    await seriesRepo.switchCalendar(db, 'gregorian', '2026-10-02');
+    expect(await seriesRepo.all(db)).toMatchObject([{ id: b.id, calendar: 'jalali', startDate: '2026-10-02', endDate: '2026-10-02' }, { calendar: 'gregorian', startDate: '2026-10-02' }]);
+    expect(await db.query('SELECT id FROM report')).toEqual([{ id: 'r1' }]);
+  });
+
+  it('refuses a switch dated before the open series started (clock moved back)', async () => {
+    await seriesRepo.start(db, 'gregorian', '2026-10-02');
+    await expect(seriesRepo.switchCalendar(db, 'jalali', '2026-10-01')).rejects.toMatchObject({ code: 'backdated_switch' });
+    expect(await seriesRepo.all(db)).toHaveLength(1);
   });
 });
 
