@@ -128,7 +128,7 @@ export const profileRepo = {
   },
 
   async update(db: DbExecutor, patch: ProfilePatch): Promise<Profile> {
-    validateValues('profile', { height_cm: patch.heightCm, training_score_bias: patch.trainingScoreBias, cardio_target_weekly: patch.cardioTargetWeekly, dob: patch.dob });
+    validateValues('profile', { height_cm: patch.heightCm, training_score_bias: patch.trainingScoreBias, cardio_target_weekly: patch.cardioTargetWeekly, dob: patch.dob, notify_time: patch.notifyTime });
     const entries = Object.entries(patch).filter(([, v]) => v !== undefined) as Array<[keyof ProfilePatch, unknown]>;
     if (entries.length) {
       const sets = entries.map(([k]) => `${COLUMNS[k]} = ?`).join(', ');

@@ -28,9 +28,11 @@ export function SettingsScreen() {
   const [calendarError, setCalendarError] = useState<string | null>(null);
   const [recomputing, setRecomputing] = useState(false);
 
+  // Reloaded after an import/restore too (the database object is the same, its contents are not).
+  const [dataVersion, setDataVersion] = useState(0);
   useEffect(() => {
     void restingHrRepo.effectiveAt(db, clock.get().today()).then(setRestingHr);
-  }, [db]);
+  }, [db, dataVersion]);
 
   // Notification permission can change in Android settings; refresh when the app returns.
   useEffect(() => {
@@ -63,7 +65,7 @@ export function SettingsScreen() {
       setCalendarError(null);
       flash();
     } catch (e) {
-      setCalendarError(e instanceof SeriesError ? t('settings.calendarBackdated') : String(e));
+      setCalendarError(e instanceof SeriesError ? t(e.code === 'same_day_with_reports' ? 'settings.calendarSameDay' : 'settings.calendarBackdated') : String(e));
     }
   };
 
@@ -181,7 +183,7 @@ export function SettingsScreen() {
         <span className="hint">{t('settings.reducedMotionHint')}</span>
       </section>
 
-      <BackupSection />
+      <BackupSection onReplaced={() => setDataVersion((n) => n + 1)} />
 
       <section className="cyber-card quiet stack">
         <h2>{t('settings.about')}</h2>

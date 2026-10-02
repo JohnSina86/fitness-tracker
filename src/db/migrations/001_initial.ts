@@ -23,7 +23,7 @@ export const initial: Migration = {
         report_calendar TEXT NOT NULL CHECK (report_calendar IN ('gregorian','jalali')),
         training_score_bias REAL NOT NULL DEFAULT 0.5 CHECK (training_score_bias BETWEEN 0 AND 1),
         cardio_target_weekly REAL NOT NULL DEFAULT 300 CHECK (cardio_target_weekly > 0),
-        notify_time TEXT NOT NULL DEFAULT '09:00' CHECK (notify_time GLOB '[0-2][0-9]:[0-5][0-9]'),
+        notify_time TEXT NOT NULL DEFAULT '09:00' CHECK (notify_time GLOB '[01][0-9]:[0-5][0-9]' OR notify_time GLOB '2[0-3]:[0-5][0-9]'),
         notify_enabled INTEGER NOT NULL DEFAULT 1 CHECK (notify_enabled IN (0,1)),
         reduced_motion INTEGER NOT NULL DEFAULT 0 CHECK (reduced_motion IN (0,1)),
         tutorial_seen INTEGER NOT NULL DEFAULT 0 CHECK (tutorial_seen IN (0,1)),

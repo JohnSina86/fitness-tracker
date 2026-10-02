@@ -101,3 +101,61 @@ Re-audit after fixes (changed rows only): laws 2, 3, 10, 13 → Pass; remaining 
 - Stage 3 pre-delivery checklist: existing system respected; style from the index with its `Requires` rule applied; only `--ui-*` roles outside charts (chart series use validated dataviz slots, documented); every pair in the ledger or recomputed; visible focus everywhere, no clipped focusable element; reduced motion (OS + in-app), forced colours handled; targets 44 px on touch; no emoji icons; fonts self-hosted. **Open:** 200 % zoom check and an observed focus pass on every control on a device.
 - Stage 4 checklist: 20 rows, evidence named, Not assessed lists its evidence, self-audit labelled.
 - Open risks / not run: 3D frame time on a weak phone (only the emulator and desktop so far); device notification delivery; the product-fit "Avoid" for health apps remains a design risk the user accepted; no independent UX review yet.
+
+---
+
+# Polish pass — 2026-10-02 (after inspection fix rounds 1–5)
+
+**Mode:** Polish (stage 1 short brief, stage 4 audit, stage 5 fix, one re-audit, stage 6 report). Stages 2–3 not run: no restyle was asked; the existing cyberpunk tokens stay. Companion skills: `ux-laws` loaded; `ui-styles` not re-run (no colour pair was added: the one new rule reuses `--ui-cyan` on the existing background, a pair already in the ledger; the pressed-toggle outline reuses `--ui-accent`).
+
+**Brief (short):** the five fix rounds added UI the first audit never saw: the "est ✓" exclusion toggle and invalid-field state in the logger, "Use plan" rows, "Show older workouts", the library's Delete action, the Backup restore/share panel, and the GLB hero. Tasks: log a set, undo a wrong import, archive/delete an exercise.
+
+**Evidence:** live page at 375×812 (dev build, seeded data), measured hit areas with `getBoundingClientRect`, plus source. **Self-audit** by the builder: indicative, not independent.
+
+## Audit (before fixes)
+
+- **Surface type:** SaaS & Dashboard (logger = Form & Wizard rows)
+- **UX Score (before):** **86%** (16 Pass, 1 Warning, 1 Fail, 0 N/A, 2 Not assessed) → band capped at **Needs Work** by the blocking rule (the Fail is on the main logging path).
+- **Scope note:** usability heuristics only; not a WCAG/accessibility conformance result.
+
+| Law | Status | Points | Observation / evidence |
+| :--- | :---: | :---: | :--- |
+| 1. Hick's Law | Pass | 1.0 | Set row: type select, two numbers, RPE select; one primary action per screen. |
+| 2. Fitts's Law | **Fail** | 0.0 | Logger at 375 px: kg and reps inputs measured **18×44 px** (grid `1.5rem 5.5rem 1fr 1fr 4rem auto` with two 44-px buttons in the `auto` column); planned placeholders unreadable. Main logging path. |
+| 3. Jakob's Law | Pass | 1.0 | Archive/Restore toggle only; Delete separate and confirmed; hash-router-safe help links; "…" convention on dialogs (after fix). |
+| 4. Proximity | Pass | 1.0 | Row actions sit under their own row (after fix), separated by a rule. |
+| 5. Miller's Law | Pass | 1.0 | Suggested values shown inline; nothing recalled across screens. |
+| 6. Doherty | Pass | 1.0 | Autosave 300 ms; performed rows turn cyan on acknowledgement; buttons disable while busy. |
+| 7. Von Restorff | Warning | 0.5 | Backup: "Restore previous data" (destructive) and "Share that copy" (harmless) carry the same ghost style and weight. |
+| 8. Target distance | Pass | 1.0 | Use-plan / exclude / remove are in the set row they act on. |
+| 9. Serial position | Pass | 1.0 | Finish first, Discard last in the footer row; History newest first with "Show older" at the end. |
+| 10. Peak-End | Pass | 1.0 | Finish → toast on the list; import/restore → explicit panel with Done; refused values explained. |
+| 11. Zeigarnik | N/A | – | No multi-step mandatory flow in the audited scope (tutorial audited in the first report). |
+| 12. Prägnanz | Pass | 1.0 | After fix: five aligned value columns, actions line; before: wrapped buttons made rows ambiguous (counted under law 2 only). |
+| 13. Similarity | Pass | 1.0 | Pressed "est ✕" toggle has a distinct outline (`aria-pressed`); invalid inputs share one cyan rule. |
+| 14. Uniform Connectedness | Pass | 1.0 | Each set is a bordered row inside its exercise card. |
+| 15. Tesler's Law | Pass | 1.0 | Planned values pre-filled; HR max estimated; last session fetched. |
+| 16. Postel's Law | Pass | 1.0 | Persian digits/separators normalised; 5.5 reps refused with the reason in a tooltip and hint; nothing guessed. |
+| 17. Aesthetic-Usability | Pass | 1.0 | Polish even across new panels; the GLB hero replaced the balloon figure. |
+| 18. Parkinson's Law | Pass | 1.0 | Restore confirm states what happens; import panel states the copy is kept. |
+| 19. Occam's Razor | Pass | 1.0 | Empty 6th header cell removed with the fix; no redundant confirmations. |
+| 20. Pareto | Not assessed | – | Needs usage data. |
+| (Law 2 note) | Not assessed | – | Hit areas measured live only in the logger; Trends chart dots not measured (Recharts). |
+
+Counts: 16 Pass + 1 Warning + 1 Fail = 18 assessed → 16.5 / 18 = 91.7% raw; **blocking rule applies (Fail on the primary task) → Needs Work**. Two Not assessed, one N/A.
+
+## Fix log
+
+| Finding | Fix | Verified |
+|---|---|---|
+| Law 2 Fail (logger inputs 18 px) | `.set-row` grid becomes five value columns; the actions (`.actions`) take a full second line, right-aligned; rows separated by a 1-px rule; empty header cell removed. | Live re-measure: kg/reps **52×44**, use-plan 75×44, remove 44×44; planned placeholders readable. |
+| Law 7 Warning (Restore vs Share) | Restore gets the dialog ellipsis ("Restore previous data…") in EN/FA; it already asks for confirmation and the hint above names the date. Share stays plain. | Source + re-render. |
+
+## Re-audit (edits only)
+
+Law 2 → Pass (measured). Law 7 → Pass (the destructive action now reads as a dialog and the panel order is hint → restore → share). **UX Score after fixes: 100% indicative** (18 Pass, 0 Warning, 0 Fail; 1 N/A; 2 Not assessed), no blocking Fail. This is a self-audit of my own edits; a fresh-session review is recommended for the logger before release.
+
+## Not run / open
+- Stages 2–3 (style/build) not run: Polish mode, no restyle requested.
+- 200 % zoom, screen reader and Persian interaction not exercised on a device.
+- Pareto needs usage data.

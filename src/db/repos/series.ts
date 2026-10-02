@@ -23,7 +23,7 @@ interface Row {
 }
 
 export class SeriesError extends Error {
-  constructor(public readonly code: 'backdated_switch') {
+  constructor(public readonly code: 'backdated_switch' | 'same_day_with_reports') {
     super(code);
     this.name = 'SeriesError';
   }
@@ -50,8 +50,10 @@ export const seriesRepo = {
   /**
    * Switches calendars atomically: closes the open series at `today − 1` and
    * opens a new one from `today`. History is never deleted: a same-day switch
-   * only replaces the open series when it holds no reports; a switch dated
-   * before the open series started (device clock moved back) is refused.
+   * replaces the open series when it holds no reports and is refused when it
+   * does (closing it on its own start day would overlap the new one, a
+   * timeline the backup importer rejects); a switch dated before the open
+   * series started (device clock moved back) is refused.
    */
   async switchCalendar(db: DbExecutor, calendar: Calendar, today: LocalDate): Promise<ReportSeries> {
     return db.tx(async (t) => {
@@ -59,12 +61,12 @@ export const seriesRepo = {
       if (cur) {
         if (cur.calendar === calendar) return cur;
         if (today < cur.startDate) throw new SeriesError('backdated_switch');
-        const reports = (await t.query<{ n: number }>('SELECT COUNT(*) AS n FROM report WHERE series_id = ?', [cur.id]))[0]?.n ?? 0;
-        if (today === cur.startDate && reports === 0) {
+        if (today === cur.startDate) {
+          const reports = (await t.query<{ n: number }>('SELECT COUNT(*) AS n FROM report WHERE series_id = ?', [cur.id]))[0]?.n ?? 0;
+          if (reports > 0) throw new SeriesError('same_day_with_reports');
           await t.run('DELETE FROM report_series WHERE id = ?', [cur.id]);
         } else {
-          // end_date may equal start_date (a one-day series) but never precede it.
-          await t.run('UPDATE report_series SET end_date = ? WHERE id = ?', [today === cur.startDate ? today : addDays(today, -1), cur.id]);
+          await t.run('UPDATE report_series SET end_date = ? WHERE id = ?', [addDays(today, -1), cur.id]);
         }
       }
       return seriesRepo.start(t, calendar, today);

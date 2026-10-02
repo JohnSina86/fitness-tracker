@@ -161,7 +161,9 @@ describe('profile + resting HR repos', () => {
     expect(p).toMatchObject({ name: 'Sina', trainingScoreBias: 0.5, notifyTime: '09:00', notifyEnabled: true, reducedMotion: false });
     const u = await profileRepo.update(db, { trainingScoreBias: 0.7, reducedMotion: true });
     expect(u).toMatchObject({ trainingScoreBias: 0.7, reducedMotion: true, name: 'Sina' });
-    await expect(profileRepo.update(db, { notifyTime: '9am' })).rejects.toThrow(/CHECK/);
+    await expect(profileRepo.update(db, { notifyTime: '9am' })).rejects.toThrow(/invalid_value/); // refused by the writer, before the CHECK
+    await expect(profileRepo.update(db, { notifyTime: '25:00' })).rejects.toThrow(/invalid_value/); // hours 24–29 (I4-08)
+    await expect(db.run("UPDATE profile SET notify_time = '25:00'")).rejects.toThrow(/CHECK/); // and by the database itself
   });
 
   it('resting HR is effective-dated', async () => {
@@ -188,7 +190,7 @@ describe('report series', () => {
     expect(await seriesRepo.all(db)).toMatchObject([{ calendar: 'gregorian', endDate: '2026-10-01' }, { calendar: 'jalali' }]);
   });
 
-  it('same-day switch with no reports replaces the series; with reports it keeps it (R16)', async () => {
+  it('same-day switch with no reports replaces the series; with reports it is refused (R16, I4-06)', async () => {
     const a = await seriesRepo.start(db, 'gregorian', '2026-10-02');
     await seriesRepo.switchCalendar(db, 'jalali', '2026-10-02');
     expect((await seriesRepo.all(db)).map((s) => s.calendar)).toEqual(['jalali']);
@@ -200,9 +202,13 @@ describe('report series', () => {
        VALUES ('r1', ?, 'jalali', 'j:1405-06', '2026-08-23', '2026-09-22', 'complete', 1, 'k', '{}', 'f', '{}', 't', 't', 't')`,
       [b.id],
     );
-    await seriesRepo.switchCalendar(db, 'gregorian', '2026-10-02');
-    expect(await seriesRepo.all(db)).toMatchObject([{ id: b.id, calendar: 'jalali', startDate: '2026-10-02', endDate: '2026-10-02' }, { calendar: 'gregorian', startDate: '2026-10-02' }]);
+    // Closing the series on its own start day would overlap the new one (a timeline the importer rejects): refused, nothing changes.
+    await expect(seriesRepo.switchCalendar(db, 'gregorian', '2026-10-02')).rejects.toMatchObject({ code: 'same_day_with_reports' });
+    expect(await seriesRepo.all(db)).toMatchObject([{ id: b.id, calendar: 'jalali', startDate: '2026-10-02', endDate: null }]);
     expect(await db.query('SELECT id FROM report')).toEqual([{ id: 'r1' }]);
+    // The next day it works as usual.
+    await seriesRepo.switchCalendar(db, 'gregorian', '2026-10-03');
+    expect(await seriesRepo.all(db)).toMatchObject([{ id: b.id, endDate: '2026-10-02' }, { calendar: 'gregorian', startDate: '2026-10-03' }]);
   });
 
   it('refuses a switch dated before the open series started (clock moved back)', async () => {

@@ -6,12 +6,14 @@ import { BACKUP_MAX_BYTES } from '@/db/backup/schema';
 import { dataGeneration, dataLock } from '@/db/lifecycle';
 import type { Db } from '@/db/types';
 import { decryptText, encryptText, isEncryptedEnvelope, WrongPasswordError, type EncryptedEnvelope } from './crypto';
-import { readPickedText, readPrivateText, saveUserText, shareText, stamp, writePrivateText, type SavedFile } from './files';
+import { deletePrivateText, promotePrivateText, readPickedText, readPrivateText, saveUserText, shareText, stamp, writePrivateText, type SavedFile } from './files';
 
 const native = () => Capacitor.isNativePlatform();
 
 /** Where the previous data is kept across an import: app-private, durable (not cache), never public. */
 const SAFETY_PATH = 'safety/pre-import-latest.json';
+/** The copy being prepared by an import in progress; promoted to SAFETY_PATH only after the import committed. */
+const SAFETY_PENDING_PATH = 'safety/pre-import-pending.json';
 
 export interface ExportResult {
   fileName: string;
@@ -101,18 +103,48 @@ export async function inspectBackup(text: string, password: string | null): Prom
  * Replaces all data with the validated backup. Snapshot, safety write and
  * replacement run inside ONE database transaction: the connection's FIFO lock
  * keeps every other writer out for the whole swap, so nothing saved meanwhile
- * can be missing from the snapshot and then erased. The snapshot goes to
- * app-private durable storage (never public, never the cache) and can be
- * restored or shared from the Backup screen. Bumps the data generation.
+ * can be missing from the snapshot and then erased. The snapshot is written
+ * under a PENDING name and promoted to the real safety copy only after the
+ * transaction committed, so an import that fails at the database (or a crash)
+ * never destroys the previous undo copy. Private durable storage only.
  */
 export function performImport(db: Db, validation: Extract<Validation, { ok: true }>): Promise<void> {
   return dataLock.run(async () => {
-    await db.tx(async (t) => {
-      const current = await exportAll(t);
-      await writePrivateText(SAFETY_PATH, JSON.stringify(current));
-      await importAll(t, validation.envelope);
-    });
+    try {
+      await db.tx(async (t) => {
+        const current = await exportAll(t);
+        await writePrivateText(SAFETY_PENDING_PATH, JSON.stringify(current));
+        await importAll(t, validation.envelope);
+      });
+    } catch (e) {
+      await deletePrivateText(SAFETY_PENDING_PATH);
+      throw e;
+    }
+    await promotePrivateText(SAFETY_PENDING_PATH, SAFETY_PATH);
     dataGeneration.current += 1;
+  });
+}
+
+/**
+ * Crash recovery for the pending copy: if the app died between commit and
+ * promotion, the pending file is the right undo copy (the database no longer
+ * matches it); if it died before commit, the database still equals the
+ * pending snapshot and the file is stale. Called when the Backup screen opens.
+ */
+export async function reconcileSafetyCopy(db: Db): Promise<void> {
+  const pending = await readPrivateText(SAFETY_PENDING_PATH);
+  if (!pending) return;
+  await dataLock.run(async () => {
+    let same = false;
+    try {
+      const snapshot = JSON.parse(pending) as { data?: unknown };
+      const current = await exportAll(db);
+      same = JSON.stringify(snapshot.data) === JSON.stringify(current.data);
+    } catch {
+      same = true; // unreadable → treat as stale
+    }
+    if (same) await deletePrivateText(SAFETY_PENDING_PATH);
+    else await promotePrivateText(SAFETY_PENDING_PATH, SAFETY_PATH);
   });
 }
 

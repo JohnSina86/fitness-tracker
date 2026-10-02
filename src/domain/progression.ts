@@ -77,6 +77,8 @@ export function suggestNext(spec: ExerciseSpec, lastWorkingSets: WorkingSet[]): 
 
   // "Harder" and "easier" depend on mode: assistance kg runs the other way.
   const harder = (l: number) => (spec.mode === 'assisted' ? Math.max(0, round2(l - inc)) : round2(l + inc));
+  // The reduction is taken from the ACTUAL load and only the result is rounded
+  // (21.5 kg − max(2.5, 5 %) = 19 → 17.5, never 22.5 − 2.5 = 20).
   const easier = (l: number) => {
     const step = Math.max(inc, l * P.reduceFraction);
     return spec.mode === 'assisted' ? round2(snapNearest(l + step, inc)) : round2(snapDown(l - step, inc));
@@ -84,7 +86,7 @@ export function suggestNext(spec: ExerciseSpec, lastWorkingSets: WorkingSet[]): 
 
   // 1. Missed the bottom of the range → reduce.
   if (minReps < spec.repMin) {
-    return { loadKg: easier(load), reps: spec.repMin, rule: 'missed_reps_reduce' };
+    return { loadKg: easier(actual), reps: spec.repMin, rule: 'missed_reps_reduce' };
   }
   // 2. Every set at the top of the range and not grinding → step load, reset reps.
   if (allAtTop && maxRpe <= P.rpeTopOfRangeMax) {

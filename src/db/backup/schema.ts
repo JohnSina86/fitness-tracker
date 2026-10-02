@@ -18,6 +18,8 @@ export interface ColumnSpec {
   step?: number;
   /** Text must be a real local date `YYYY-MM-DD`. */
   date?: boolean;
+  /** Text must be a clock time `HH:mm`, hours 00–23. */
+  time?: boolean;
   /** Text must parse as JSON of this shape. */
   json?: 'muscles' | 'object';
 }
@@ -60,6 +62,7 @@ export function checkValue(v: unknown, spec: ColumnSpec): string | null {
     if (typeof v !== 'string') return 'must be text';
     if (spec.enum && !spec.enum.includes(v)) return `must be one of ${spec.enum.join('|')}`;
     if (spec.date && !isRealDate(v)) return 'must be a date YYYY-MM-DD';
+    if (spec.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) return 'must be a time HH:mm';
     if (spec.json) return jsonProblem(v, spec.json);
     return null;
   }
@@ -108,7 +111,7 @@ export const BACKUP_TABLES: readonly TableSpec[] = [
       report_calendar: { type: 'text', enum: ['gregorian', 'jalali'] },
       training_score_bias: { type: 'real', range: [0, 1] },
       cardio_target_weekly: { type: 'real', range: [1, 100000] },
-      notify_time: ts,
+      notify_time: { type: 'text', time: true },
       notify_enabled: { type: 'int', range: [0, 1] },
       reduced_motion: { type: 'int', range: [0, 1] },
       tutorial_seen: { type: 'int', range: [0, 1] },
@@ -228,8 +231,9 @@ export const BACKUP_TABLES: readonly TableSpec[] = [
     columns: {
       id: ts,
       workout_exercise_id: ts,
-      planned_duration_min: { type: 'real', nullable: true, range: [0, 100000] },
-      duration_min: { type: 'real', nullable: true, range: [0, 100000] },
+      // Strictly positive, as the database CHECK requires (half a minute is the smallest step the input offers).
+      planned_duration_min: { type: 'real', nullable: true, range: [0.5, 100000] },
+      duration_min: { type: 'real', nullable: true, range: [0.5, 100000] },
       avg_hr: { type: 'int', nullable: true, range: [30, 250] },
       hr_flag: { type: 'int', range: [0, 1] },
       created_at: ts,

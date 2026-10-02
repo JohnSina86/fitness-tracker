@@ -35,6 +35,37 @@ export async function readPrivateText(path: string): Promise<string | null> {
   }
 }
 
+/** Atomically replaces `to` with `from` (both app-private). */
+export async function promotePrivateText(from: string, to: string): Promise<void> {
+  if (!native()) {
+    try {
+      const v = localStorage.getItem(`ft:file:${from}`);
+      if (v !== null) localStorage.setItem(`ft:file:${to}`, v);
+      localStorage.removeItem(`ft:file:${from}`);
+    } catch {
+      /* dev only */
+    }
+    return;
+  }
+  await Filesystem.rename({ from, to, directory: Directory.Data, toDirectory: Directory.Data });
+}
+
+export async function deletePrivateText(path: string): Promise<void> {
+  if (!native()) {
+    try {
+      localStorage.removeItem(`ft:file:${path}`);
+    } catch {
+      /* dev only */
+    }
+    return;
+  }
+  try {
+    await Filesystem.deleteFile({ path, directory: Directory.Data });
+  } catch {
+    /* already gone */
+  }
+}
+
 export interface SavedFile {
   uri: string;
   /** `documents` is user-visible and importable later; `cache` is reachable only through Share. */

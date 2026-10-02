@@ -92,7 +92,19 @@ describe('planReconcile (R11, R17)', () => {
     expect(p.keep).toEqual([overdueToday.id]);
     expect(p.cancel).toEqual([]);
     expect(p.schedule.map((d) => d.id).sort()).toEqual(pending.map((x) => x.id).sort());
-    expect(p.schedule.every((d) => d.sig === 'fa|1')).toBe(true);
+    expect(p.schedule.every((d) => d.sig === 'fa|1' || d.sig === 'fa|1|last')).toBe(true);
+  });
+
+  it('the last reminder of the horizon has its own signature, so it is re-worded once it is no longer last (I4-09)', () => {
+    const first = planReconcile({ ...base, pending: [] });
+    const lastDay = first.schedule.find((d) => d.kind === 'checkin' && d.date === '2026-10-29')!;
+    expect(lastDay.sig).toBe('en|1|last');
+    expect(first.schedule.filter((d) => d.kind === 'checkin' && d.sig === 'en|1|last')).toHaveLength(1);
+    // A day later the same alarm is no longer the last one: its signature differs → re-scheduled in place.
+    const next = planReconcile({ ...base, now: at('2026-10-16', 12), today: '2026-10-16', pending: asPending(first) });
+    expect(next.schedule.map((d) => d.date)).toContain('2026-10-29');
+    expect(next.schedule.find((d) => d.date === '2026-10-29')!.sig).toBe('en|1');
+    expect(next.keep).not.toContain(checkinId('2026-10-29'));
   });
 
   it('an overdue, undelivered report notice is kept when a reconcile runs after its time (R17)', () => {

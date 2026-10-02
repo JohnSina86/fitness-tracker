@@ -234,3 +234,21 @@ Proof: `npx vitest run` → 196 passed; `npx tsc --noEmit -p tsconfig.json` clea
 | I4-09 | low | Accept | Include the "last reminder" text variant in the notification signature. Small. |
 
 All nine are accepted and individually small; none affects scoring. The fix and inspection budgets are exhausted; a further round requires the user's authorisation.
+
+**Budget change — 2026-10-02:** user chose "fix round 5 then run the ui-ux-suite polish"; MAX_FIX_ROUNDS 4, MAX_INSPECTION_ROUNDS 5. Order used: fixes → UI polish → one commit → inspection 5 (so the inspection covers the UI edits).
+
+### Fix round 4 (the user's "round 5") — 2026-10-02
+| ID | Action taken |
+|---|---|
+| I4-01 | The snapshot is written as `safety/pre-import-pending.json` inside the import transaction and promoted to `pre-import-latest.json` only after commit; a failed import deletes the pending file. `reconcileSafetyCopy` (run when the Backup screen opens) finishes a crash between commit and promotion by comparing the pending snapshot with the current data. Not unit-tested (Capacitor file API); reviewed by inspection. |
+| I4-02 | `NumInput` remembers the last value it sent (`dirtyRef`); an incoming stored value replaces the text only when it equals that value (acknowledgement), so an older write can never overwrite a newer edit. |
+| I4-03 | `SetAutosave.commit` re-queues a rejected patch only if the pending entry is still the same object; an in-flight write is tracked per set and a flush waits for it, then re-checks. |
+| I4-04 | Cardio durations: backup spec range starts at 0.5 (the DB CHECK demands > 0); the input uses the same bounds, so 0 is invalid and blocks Finish through the validity registry. |
+| I4-05 | Settings reloads resting HR (via `dataVersion`) when the Backup section reports a replacement. |
+| I4-06 | `switchCalendar` refuses a same-day switch when the open series already has reports (`same_day_with_reports`, message in Settings EN/FA); the writer can no longer produce a timeline the importer rejects. Test updated. |
+| I4-07 | The missed-rep reduction is computed from the actual load, then rounded down: 21.5 → 17.5. Test. |
+| I4-08 | `notify_time` validated as HH:mm with hours 00–23 in the shared spec, the profile writer and the migration CHECK (migration 001 edited; nothing has shipped). Tests. |
+| I4-09 | The last-of-horizon reminder carries `|last` in its signature (decided by the planner; the schema text follows it), so it is re-worded the day it stops being last. Test. |
+
+### UI/UX suite Polish pass — 2026-10-02 (after fix round 5, before inspection 5)
+Scope: the screens changed by the fix rounds (logger, Backup, Library, Trends monthly chart, hero), live at 375 px with seeded data. Found one Fail on the main logging path — kg/reps inputs squeezed to 18 px by the row's action buttons — fixed by moving the actions to their own line (inputs now 52×44 measured), and one Warning (destructive Restore styled like Share) fixed with the dialog-ellipsis convention. Report appended to `docs/ui-report.md` (self-audit, indicative 100 % after fixes). Included in the inspection-5 snapshot.

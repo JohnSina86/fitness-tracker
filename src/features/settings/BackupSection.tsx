@@ -4,14 +4,14 @@ import { useNavigate } from 'react-router';
 import { useDb } from '@/app/db';
 import { useProfileStore } from '@/app/profileStore';
 import { fmtNum } from '@/i18n/format';
-import { exportBackup, inspectBackup, latestSafetyCopy, performImport, pickBackupFile, restoreSafetyCopy, shareBackup, shareSafetyCopy, type ExportResult, type Inspection, type SafetyCopy } from '@/platform/backup';
+import { exportBackup, inspectBackup, latestSafetyCopy, performImport, pickBackupFile, reconcileSafetyCopy, restoreSafetyCopy, shareBackup, shareSafetyCopy, type ExportResult, type Inspection, type SafetyCopy } from '@/platform/backup';
 import { reconcileNotifications } from '@/platform/notifications';
 
 /**
  * Export (optionally password-protected) and import (validate → confirm → replace).
  * Import never touches the database until the user confirms on the summary.
  */
-export function BackupSection() {
+export function BackupSection({ onReplaced }: { onReplaced?: () => void }) {
   const { t } = useTranslation();
   const db = useDb();
   const navigate = useNavigate();
@@ -31,8 +31,9 @@ export function BackupSection() {
   const [safety, setSafety] = useState<SafetyCopy | null>(null);
   const refreshSafety = useCallback(() => void latestSafetyCopy().then(setSafety), []);
   useEffect(() => {
-    refreshSafety();
-  }, [refreshSafety]);
+    // Finish any import interrupted between commit and promotion, then show the current copy.
+    void reconcileSafetyCopy(db).finally(refreshSafety);
+  }, [db, refreshSafety]);
 
   /** After any replacement: reload the profile, re-plan reminders, refresh the safety-copy state. */
   const afterReplace = async () => {
@@ -42,6 +43,7 @@ export function BackupSection() {
     setPicked(null);
     setInspection(null);
     refreshSafety();
+    onReplaced?.();
   };
 
   const doRestore = async () => {

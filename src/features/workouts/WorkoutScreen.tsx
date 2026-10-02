@@ -23,7 +23,7 @@ const LIMIT = {
   loadKg: columnSpec('set_entry', 'load_kg').range![1],
   reps: columnSpec('set_entry', 'reps').range![1],
   seconds: columnSpec('set_entry', 'seconds').range![1],
-  durationMin: columnSpec('cardio_entry', 'duration_min').range![1],
+  durationMin: columnSpec('cardio_entry', 'duration_min').range!,
   avgHr: columnSpec('cardio_entry', 'avg_hr').range!,
 };
 
@@ -34,7 +34,7 @@ const LIMIT = {
  * through `onError` instead of vanishing in a timer.
  */
 class SetAutosave {
-  private pending = new Map<string, { timer: ReturnType<typeof setTimeout> | null; patch: SetPatch }>();
+  private pending = new Map<string, { timer: ReturnType<typeof setTimeout> | null; patch: SetPatch; inflight?: Promise<void> }>();
   constructor(
     private db: Db,
     private onSaved: () => Promise<void>,
@@ -57,11 +57,19 @@ class SetAutosave {
     const p = this.pending.get(setId);
     if (!p) return;
     if (p.timer) clearTimeout(p.timer);
+    // One write per set at a time: a flush that meets an in-flight write waits for it, then re-checks.
+    if (p.inflight) {
+      await p.inflight.catch(() => undefined);
+      return this.commit(setId);
+    }
+    const write = workoutRepo.updateSet(this.db, setId, p.patch).then(() => undefined);
+    p.inflight = write;
     try {
-      await workoutRepo.updateSet(this.db, setId, p.patch);
+      await write;
       if (this.pending.get(setId) === p) this.pending.delete(setId);
     } catch (e) {
-      this.pending.set(setId, { patch: p.patch, timer: null });
+      // Keep the rejected patch only if nothing newer replaced or cancelled it meanwhile.
+      if (this.pending.get(setId) === p) this.pending.set(setId, { patch: p.patch, timer: null });
       this.onError(e);
       throw e;
     }
@@ -305,7 +313,6 @@ function EntryCard({ entry, workout, lang, dob, suggestion, autosave, run, valid
               <span>{mode === 'hold' ? t('common.sec') : mode === 'assisted' ? t('workout.assistKg') : mode === 'bodyweight' ? t('workout.addedKg') : t('common.kg')}</span>
               {mode !== 'hold' && <span>{t('workout.reps')}</span>}
               <span>RPE</span>
-              <span />
             </div>
             {entry.sets.map((s, i) => (
               <SetRow key={s.id} index={i} set={s} mode={mode} benchmark={entry.exercise.benchmark !== null} lang={lang} autosave={autosave} run={run} validity={validity} />
@@ -372,7 +379,7 @@ function SetRow({ index, set, mode, benchmark, lang, autosave, run, validity }: 
         <option value="">–</option>
         {RPE_VALUES.map((r) => <option key={r} value={r}>{lang === 'fa' ? toPersianDigits(r) : r}</option>)}
       </select>
-      <div className="row">
+      <div className="actions">
         {hasPlan && !performed && <button type="button" className="cyber-btn ghost small" onClick={() => void usePlan()} aria-label={t('workout.usePlan')}>↓ {t('workout.usePlanShort')}</button>}
         {benchmark && performed && set.setType === 'working' && (
           <button type="button" className={`cyber-btn ghost small ${set.excludedFromEstimates ? 'active' : ''}`} aria-pressed={set.excludedFromEstimates} title={t('workout.excludeFromEstimates')} aria-label={t('workout.excludeFromEstimates')} onClick={() => void toggleExcluded()}>
@@ -397,14 +404,22 @@ function NumInput({ value, planned, lang, label, integer, min = 0, max = Infinit
   const [text, setText] = useState(fmt(value));
   const [invalid, setInvalid] = useState(false);
   const invalidRef = useRef(false);
+  // What the user last typed (parsed) and is waiting to see stored; null when nothing is pending.
+  const dirtyRef = useRef<number | null | undefined>(undefined);
   const report = (ok: boolean) => {
     invalidRef.current = !ok;
     setInvalid(!ok);
     if (fieldId && validity) validity(fieldId, ok);
   };
   useEffect(() => {
-    // A stored value arriving while the text is invalid must not erase what the user is typing.
+    // A stored value may replace the text only when it IS what the user last typed
+    // (acknowledgement). An older write landing after a newer edit, or any value
+    // while the text is invalid, must not erase what is on screen.
     if (invalidRef.current) return;
+    if (dirtyRef.current !== undefined) {
+      if (value !== dirtyRef.current) return;
+      dirtyRef.current = undefined;
+    }
     setText(fmt(value));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, lang]);
@@ -423,14 +438,17 @@ function NumInput({ value, planned, lang, label, integer, min = 0, max = Infinit
         setText(e.target.value);
         if (e.target.value.trim() === '') {
           report(true);
+          dirtyRef.current = null;
           onChange(null);
           return;
         }
         const n = parseLocalizedNumber(e.target.value);
         const ok = n !== null && n >= min && n <= max && (!integer || Number.isInteger(n));
         report(ok);
-        if (ok) onChange(n);
-        else onInvalid?.();
+        if (ok) {
+          dirtyRef.current = n;
+          onChange(n);
+        } else onInvalid?.();
       }}
     />
   );
@@ -446,7 +464,7 @@ function CardioEditor({ entry, workoutDate, dob, lang, run, validity }: { entry:
     <div className="sets">
       <div className="set-head"><span>{t('workout.duration')} ({t('common.min')})</span><span>{t('workout.avgHr')} ({t('common.bpm')})</span></div>
       <div className="set-row cardio">
-        <NumInput value={c?.durationMin ?? null} planned={c?.plannedDurationMin ?? null} lang={lang} label={t('workout.duration')} max={LIMIT.durationMin} fieldId={`${entry.id}:duration`} validity={validity} onChange={(v) => void run(() => workoutRepo.setCardio(db, entry.id, { durationMin: v }).then(() => undefined))} />
+        <NumInput value={c?.durationMin ?? null} planned={c?.plannedDurationMin ?? null} lang={lang} label={t('workout.duration')} min={LIMIT.durationMin[0]} max={LIMIT.durationMin[1]} fieldId={`${entry.id}:duration`} validity={validity} onChange={(v) => void run(() => workoutRepo.setCardio(db, entry.id, { durationMin: v }).then(() => undefined))} />
         <NumInput
           value={c?.avgHr ?? null}
           planned={null}

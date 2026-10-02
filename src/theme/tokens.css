@@ -204,7 +204,11 @@ input[type="range"]::-moz-range-thumb { width: 28px; height: 28px; }
 .chip small { font-size: 0.75rem; }
 .seg.muscles { gap: 6px; }
 .sets { display: flex; flex-direction: column; gap: 6px; }
-.set-head, .set-row { display: grid; grid-template-columns: 1.5rem 5.5rem 1fr 1fr 4rem auto; gap: 6px; align-items: center; }
+/* Five value columns; the row's action buttons take a full second line, so the number
+   inputs keep ≥ 48 px at 375 px instead of being squeezed by the buttons (UX re-audit, law 2). */
+.set-head, .set-row { display: grid; grid-template-columns: 1.5rem 5.5rem 1fr 1fr 4rem; gap: 6px; align-items: center; }
+.set-row .actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 6px; }
+.set-row + .set-row { border-top: 1px solid var(--ui-border-muted); padding-top: 6px; }
 .set-row.cardio, .set-row.cardio + .set-head { grid-template-columns: 1fr 1fr; }
 .sets .set-head { font: 600 0.6875rem var(--ui-font-display); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ui-text-muted); }
 html[dir="rtl"] .sets .set-head { letter-spacing: 0; text-transform: none; }

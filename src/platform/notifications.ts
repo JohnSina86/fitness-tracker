@@ -8,7 +8,7 @@ import { addDays } from '@/domain/calendar';
 import i18n from '@/i18n';
 import { fmtMonth } from '@/i18n/format';
 import { clock } from './clock';
-import { HORIZON_DAYS, planReconcile, type Desired, type PendingLite } from './notificationPlan';
+import { planReconcile, type Desired, type PendingLite } from './notificationPlan';
 
 export { checkinId, nextReportNoticeDate, reportId } from './notificationPlan';
 
@@ -61,7 +61,7 @@ async function readPending(): Promise<PendingLite[]> {
 
 function toSchema(d: Desired, profile: Profile): LocalNotificationSchema {
   const t = i18n.getFixedT(profile.language);
-  const last = d.kind === 'checkin' && d.date === addDays(clock.get().today(), HORIZON_DAYS);
+  const last = d.sig.endsWith('|last'); // decided by the planner, so text and signature can never disagree
   return d.kind === 'checkin'
     ? {
         id: d.id,

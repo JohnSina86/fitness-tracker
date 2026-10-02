@@ -74,7 +74,9 @@ export function desiredNotifications(input: Omit<PlanInput, 'pending'>): Desired
       const date = addDaysLocal(today, i);
       const at = atTime(date, notifyTime);
       if (at <= now || (i === 0 && todayDone)) continue;
-      out.push({ id: checkinId(date), kind: 'checkin', date, at, sig });
+      // The last reminder of the horizon carries different wording; that is part of its content signature,
+      // so when tomorrow's reconcile makes it an ordinary day it is re-worded instead of kept.
+      out.push({ id: checkinId(date), kind: 'checkin', date, at, sig: i === HORIZON_DAYS ? `${sig}|last` : sig });
     }
   }
   const noticeDate = nextReportNoticeDate(today, now, notifyTime, calendar);
