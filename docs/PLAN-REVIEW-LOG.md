@@ -168,3 +168,28 @@ Rejected: none. Proof after fixes: `npx vitest run` → 189 passed; `npx tsc --n
 The user rejected the capsule figure too ("this is not it") and asked for a prompt to generate a real asset with GPT, leveraging Blender. Codex produced `tools/build_body.py` (Blender 5.x, Vector-inspired mannequin) and the two models; both now live in `public/models/{male,female}.glb` (≈2 MB each, 25.1 k / 25.7 k triangles, 33 named meshes, Y-up, 1.75 m / 1.65 m, verified by `src/hero/glbContract.test.ts` from the GLB JSON chunk and by headless Blender renders). The hero loads the model with drei's `useGLTF`, maps mesh names to muscle keys (`src/hero/glbContract.ts`), applies the hologram materials per region and the occluding shell to `body_shell`; the capsule figure remains as the Suspense placeholder and the load-failure fallback. Uninspected (inspection budget exhausted).
 
 **Budget change — 2026-10-02:** user authorised a third inspection ("run the third inspection") after inspection 2's fixes and the GLB hero landed; MAX_INSPECTION_ROUNDS raised from 2 to 3. Inspection 3 runs on `a25aabf`.
+
+## Inspection 3 — 2026-10-02 (fresh Codex session, builder = Claude)
+- Runner result: `scratchpad/claudex/inspect-3/claudex-2u6s4vja/result.json`. Fresh session `01a0fab0-487f-7022-8511-c29d92f70023`, CLI 0.154.0, model: CLI default, 561 s.
+- Base `e7edf76`; inspected snapshot `cc301fa` (= `a25aabf` + log entry; plan SHA256 and 67 manifest hashes verified; GLB headers and the Blender generator inspected).
+- Verdict: **REVISE** — 14 findings (1 high, 12 medium, 1 low). Limitations as before (static only; GLB appearance and device behaviour not assessed).
+
+### Host arbitration (all accepted; fixes NOT yet made — fix budget 2/2 exhausted, awaiting the user's decision)
+| ID | Sev | Position | Planned action |
+|---|---|---|---|
+| I3-01 | high | Accept | The pre-import copy must be recoverable from inside the app: keep it in durable app-private storage and add "Restore previous data" (validate → import) plus Share of that copy. |
+| I3-02 | medium | Accept — a privacy regression I introduced in round 2 | The automatic copy goes back to private storage only; public export stays an explicit action. Help/confirm text re-checked. |
+| I3-03 | medium | Accept | Snapshot + file write + replacement inside one DB transaction, so the connection's FIFO lock excludes every other writer for the whole swap. |
+| I3-04 | medium | Accept | Field-level validity tracked centrally; a now-invalid field cancels its queued prefix patch; Finish blocked while any field is invalid. |
+| I3-05 | medium | Accept | `restingHrRepo.set` and `profileRepo.update` validate against the column specs (integer bpm, target bounds). |
+| I3-06 | medium | Accept | Import validates the series timeline: exactly one open series, calendar matching the profile, non-overlapping closed intervals. |
+| I3-07 | medium | Accept | Unique muscle keys per revision; latest revision's muscle map must equal `exercise_muscle`. |
+| I3-08 | medium | Accept | Closed-series boundary capped at today; every published period must have ended before today. |
+| I3-09 | medium | Accept | Report metadata validated against the canonical period; `recompute` rewrites calendar and bounds from the results. |
+| I3-10 | medium | Accept | `lastSession` collects every compatible performed entry of the latest workout containing the exercise. |
+| I3-11 | medium | Accept | Archive/Restore only toggle `archived`; permanent deletion becomes a separate, labelled action. |
+| I3-12 | medium | Accept | Frames between 33 ms and 1 s count as slow (3 fps must fall back); only gaps over 1 s are idle. |
+| I3-13 | medium | Accept | Monthly chart ticks/tooltips use each report's retained calendar. |
+| I3-14 | low | Accept | The report chart follows the range selector (periods ending inside the range) with a label saying so. |
+
+GLB version 2 (built from the updated `tools/build_body.py`, byte-identical to the user's delivered files) replaced version 1 after this inspection; it is uninspected.

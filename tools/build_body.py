@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """Run: blender --background --python build_body.py -- --out ./models
 
-Vector-inspired athletic silhouettes and faceted planes, without materials.
+Vector-inspired silhouettes: tapered limbs, planar profiles, continuous shading.
 Visual reference: [Vector by Nekki](https://vector.game/).
 """
 
 SEX = {
-    "male": dict(height=1.75, shoulder_width=0.460, hip_width=0.330,
-                 chest_depth=0.245, limb_thickness=1.00, waist_ratio=0.67,
-                 pelvis_depth=0.205, chest_fullness=0.009, thigh_factor=1.00,
-                 torso_exponent=2.50, head_exponent=2.30),
-    "female": dict(height=1.65, shoulder_width=0.390, hip_width=0.355,
-                   chest_depth=0.215, limb_thickness=0.88, waist_ratio=0.66,
-                   pelvis_depth=0.220, chest_fullness=0.024, thigh_factor=1.12,
-                   torso_exponent=2.50, head_exponent=2.30),
+    "male": dict(height=1.75, shoulder_width=0.445, hip_width=0.295,
+                 chest_depth=0.212, limb_thickness=0.91, waist_ratio=0.61,
+                 pelvis_depth=0.183, chest_fullness=0.004, thigh_factor=1.00,
+                 torso_exponent=3.00, head_exponent=3.20,
+                 hair_sweep=0.030, hair_height=0.017),
+    "female": dict(height=1.65, shoulder_width=0.375, hip_width=0.330,
+                   chest_depth=0.193, limb_thickness=0.81, waist_ratio=0.61,
+                   pelvis_depth=0.198, chest_fullness=0.016, thigh_factor=1.13,
+                   torso_exponent=2.85, head_exponent=3.00,
+                   hair_sweep=-0.025, hair_height=0.016),
 }
 
 import argparse
@@ -42,6 +44,91 @@ EXPECTED = {"body_shell", *MUSCLES}
 TRIANGLE_LIMIT = 30_000
 INNER_LIFT = 0.00135
 OUTER_LIFT = 0.00265
+
+# Linear RGB vertex colors; no materials or textures are exported.
+INK = (0.0018, 0.0021, 0.0025, 1.0)
+LAPEL = (0.010, 0.012, 0.014, 1.0)
+SHIRT = (0.82, 0.84, 0.85, 1.0)
+
+
+def shirt_width(z, h, k):
+    return .103 * k * (z / h - .715) / (.842 - .715)
+
+
+def outfit_color(point, p, a):
+    x, y, z = point
+    h, k = a["h"], a["k"]
+    z = z / a["z_scale"] + a["floor"]
+    q = Vector((x, y, z))
+    # A narrow white cuff at each wrist.
+    for sign in (-1, 1):
+        elbow, wrist = a["elbow"].copy(), a["wrist"].copy()
+        elbow.x *= sign
+        wrist.x *= sign
+        axis = wrist - elbow
+        t = (q - elbow).dot(axis) / axis.length_squared
+        radial = (q - elbow - axis * t).length
+        if .91 <= t <= .995 and radial < .050 * p["limb_thickness"]:
+            return SHIRT
+    if .844 <= z / h <= .854 and abs(x) < .067 * k:
+        return SHIRT
+    if y >= -.012 * k or not .715 <= z / h <= .847:
+        return INK
+    width = shirt_width(z, h, k)
+    if abs(x) > width:
+        return LAPEL if abs(x) < width + .017 * k else INK
+    # Tie: slim shaft, pointed end and compact knot.
+    if .746 <= z / h <= .844:
+        tie_width = .011 * k
+        if z / h < .764:
+            tie_width *= (z / h - .746) / (.764 - .746)
+        elif z / h > .834:
+            tie_width = .016 * k
+        if abs(x) < tie_width:
+            return INK
+    return SHIRT
+
+
+def cut_outfit_boundaries(obj, p, a):
+    """Put actual mesh edges on shirt/tie/cuff boundaries for crisp colors."""
+    h, k = a["h"], a["k"]
+    slope = .103 * k / ((.842 - .715) * h)
+    planes = [((0, 0, z * h), (0, 0, 1))
+              for z in (.715, .746, .764, .834, .844, .847, .854)]
+    planes += [((x * k, 0, 0), (1, 0, 0)) for x in (-.016, -.011, .011, .016)]
+    planes += [((0, -.012 * k, 0), (0, 1, 0))]
+    for sign in (-1, 1):
+        planes += [((sign * offset * k, 0, .715 * h), (sign, 0, -slope))
+                   for offset in (0, .017)]
+        tip_slope = .011 * k / ((.764 - .746) * h)
+        planes.append(((0, 0, .746 * h), (sign, 0, -tip_slope)))
+        elbow, wrist = a["elbow"].copy(), a["wrist"].copy()
+        elbow.x *= sign
+        wrist.x *= sign
+        for t in (.91, .995):
+            planes.append((elbow.lerp(wrist, t), wrist - elbow))
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(obj.data)
+        for co, normal in planes:
+            bmesh.ops.bisect_plane(
+                bm, geom=list(bm.verts) + list(bm.edges) + list(bm.faces),
+                plane_co=Vector(co), plane_no=Vector(normal).normalized(),
+                dist=1e-7, clear_inner=False, clear_outer=False,
+            )
+        bm.to_mesh(obj.data)
+    finally:
+        bm.free()
+    obj.data.update()
+
+
+def paint_outfit(shell, p, a):
+    colors = shell.data.color_attributes.new(name="Outfit", type="FLOAT_COLOR", domain="CORNER")
+    for face in shell.data.polygons:
+        color = outfit_color(face.center, p, a)
+        for loop_index in face.loop_indices:
+            colors.data[loop_index].color = color
+    shell.data.color_attributes.active_color = colors
 
 
 def require(condition, message):
@@ -106,7 +193,7 @@ def anatomy(p):
     sh = p["shoulder_width"] / 2 - 0.050 * t
     hip = p["hip_width"] * 0.29
     return dict(h=h, k=k, t=t, hip=hip,
-                shoulder=Vector((sh, 0, 0.807 * h)),
+                shoulder=Vector((sh, 0, 0.795 * h)),
                 elbow=Vector((sh + 0.125 * k, 0, 0.636 * h)),
                 wrist=Vector((sh + 0.230 * k, -0.006 * k, 0.493 * h)))
 
@@ -166,7 +253,7 @@ def make_shell(p, budget):
         (0.737, sw * .43, cd * .50, 0),
         (0.783, sw * .44, cd * .48, 0),
         (0.807, sw * .42, cd * .42, 0),
-        (0.830, sw * .29, cd * .31, 0),
+        (0.830, sw * .37, cd * .31, 0),
         (0.848, .047 * k, .046 * k, 0),
     ]
     loft([(0, y, z * h, rx, ry) for z, rx, ry, y in torso],
@@ -176,10 +263,36 @@ def make_shell(p, budget):
         (.878, .043, .042), (.896, .049, .047))])
     # Featureless head: chin, jaw, cranium, crown. No facial geometry.
     loft([(0, y * k, z * h, rx * k, ry * k) for z, rx, ry, y in (
-        (.868, .023, .033, -.016), (.886, .053, .062, -.010),
-        (.918, .071, .082, 0), (.952, .077, .089, .006),
-        (.979, .067, .079, .009), (.994, .042, .051, .008),
-        (1.002, .009, .012, .007))], radial=20, exponent=p["head_exponent"])
+        (.880, .036, .036, -.017), (.892, .053, .055, -.010),
+        (.908, .061, .066, -.007), (.938, .068, .077, .002),
+        (.959, .067, .074, .003), (.978, .058, .064, .002),
+        (.987, .043, .051, .000))], radial=12, exponent=p["head_exponent"])
+    # Small angular ears establish a human silhouette without eyes or mouth.
+    for sign in (-1, 1):
+        loft([(sign * x * k, y * k, z * h, rx * k, ry * k)
+              for x, y, z, rx, ry in (
+                  (.067, .002, .917, .007, .010),
+                  (.073, .002, .927, .010, .014),
+                  (.070, .002, .940, .009, .012),
+              )], radial=8, exponent=2.6)
+
+    # Short swept hairstyle, fused into the head. Offset cross-sections create
+    # an angular crop and a clear side part without facial features.
+    sweep = p["hair_sweep"] * k
+    hair_top = .987 * h + p["hair_height"]
+    loft([
+        (0, .012*k, .947*h, .070*k, .080*k),
+        (.15*sweep, .010*k, .963*h, .076*k, .084*k),
+        (.40*sweep, .005*k, .983*h, .071*k, .077*k),
+        (.85*sweep, -.004*k, hair_top-.009*k, .048*k, .062*k),
+        (sweep, -.009*k, hair_top, .028*k, .040*k),
+    ], radial=8, exponent=3.8)
+    # A low, swept forelock; it intersects the main crop before voxel union.
+    loft([
+        (.25*sweep, -.040*k, .974*h, .046*k, .039*k),
+        (.95*sweep, -.049*k, hair_top-.004*k, .043*k, .032*k),
+        (1.7*sweep, -.042*k, hair_top+.008*k, .010*k, .014*k),
+    ], radial=8, exponent=3.0)
 
     for side in (-1, 1):
         def mirror(v):
@@ -190,23 +303,23 @@ def make_shell(p, budget):
         hand_end = wrist + Vector((.053 * k, -.004 * k, -.092 * h))
         arm_rows = []
         for center, rx, ry in (
-            (shoulder - upper * .19, .025, .030),
-            (shoulder - upper * .02, .062, .063),
-            (shoulder + upper * .20, .068, .065),
-            (shoulder + upper * .46, .056, .058),
-            (shoulder + upper * .76, .044, .045),
-            (elbow, .035, .035),
-            (elbow.lerp(wrist, .23), .042, .043),
-            (elbow.lerp(wrist, .53), .036, .035),
-            (elbow.lerp(wrist, .84), .025, .025),
-            (wrist, .022, .023),
-            (wrist.lerp(hand_end, .24), .033, .021),
-            (wrist.lerp(hand_end, .53), .035, .019),
-            (wrist.lerp(hand_end, .87), .027, .015),
-            (hand_end, .010, .009),
+            (shoulder - upper * .20 + Vector((-.020 * k, 0, 0)), .025, .030),
+            (shoulder, .060, .056),
+            (shoulder + upper * .20, .057, .054),
+            (shoulder + upper * .46, .052, .050),
+            (shoulder + upper * .76, .047, .044),
+            (elbow, .043, .040),
+            (elbow.lerp(wrist, .23), .039, .038),
+            (elbow.lerp(wrist, .53), .034, .032),
+            (elbow.lerp(wrist, .84), .029, .028),
+            (wrist, .026, .024),
+            (wrist.lerp(hand_end, .24), .031, .023),
+            (wrist.lerp(hand_end, .53), .032, .021),
+            (wrist.lerp(hand_end, .87), .026, .018),
+            (hand_end, .018, .014),
         ):
             arm_rows.append((*mirror(center), rx * t, ry * t))
-        loft(arm_rows, aligned=True)
+        loft(arm_rows, radial=8, aligned=True, exponent=2.60)
         # Short, integrated thumb; the other fingers form a stylised hand blade.
         palm = wrist.lerp(hand_end, .40)
         inward = Vector((-.91, 0, -.41))
@@ -223,40 +336,41 @@ def make_shell(p, budget):
             (.468, 1.05, .007, .086, .085),
             (.410, 1.10, -.002, .075, .074),
             (.347, 1.14, -.010, .058, .059),
-            (.291, 1.17, -.014, .044, .048),
-            (.264, 1.18, -.008, .044, .045),
-            (.222, 1.19, .006, .055, .061),
-            (.184, 1.20, .011, .052, .061),
-            (.131, 1.21, .006, .036, .043),
-            (.082, 1.22, 0, .027, .030),
-            (.057, 1.22, 0, .029, .032),
+            (.291, 1.17, -.014, .053, .056),
+            (.264, 1.18, -.008, .052, .054),
+            (.222, 1.19, .003, .049, .052),
+            (.184, 1.20, .006, .046, .049),
+            (.131, 1.21, .004, .042, .045),
+            (.082, 1.22, 0, .038, .039),
+            (.057, 1.22, 0, .033, .037),
         ):
             thigh = p["thigh_factor"] if z > .30 else 1.0
             leg_rows.append((side * hip * x_factor, y * k, z * h,
                              rx * t * thigh, ry * t * thigh))
-        loft(leg_rows, radial=24)
+        loft(leg_rows, radial=8, exponent=2.60)
         # Broad forefoot, heel, instep and ankle; toes point Blender -Y.
         loft([(side * hip * 1.22, y * k, z * k, rx * t, ry * k)
               for z, y, rx, ry in (
                   (.006, -.052, .038, .100), (.017, -.058, .047, .117),
                   (.044, -.060, .050, .126), (.068, -.050, .047, .114),
                   (.091, -.016, .035, .067), (.127, .000, .027, .030))],
-             radial=24, exponent=2.6)
+             radial=8, exponent=3.80)
 
     obj = mesh_object("body_shell", vertices, faces)
     outward(obj)
     sub = obj.modifiers.new("Sculpted loft smoothing", "SUBSURF")
+    sub.subdivision_type = "SIMPLE"
     sub.levels = 1
     apply(obj, sub)
     remesh = obj.modifiers.new("Anatomical volume union", "REMESH")
     remesh.mode = "VOXEL"
-    remesh.voxel_size = .007 * k
+    remesh.voxel_size = .0045 * k
     remesh.use_remove_disconnected = False
     remesh.adaptivity = 0
     apply(obj, remesh)
     smooth = obj.modifiers.new("Relax union seams", "SMOOTH")
-    smooth.factor = .65
-    smooth.iterations = 6
+    smooth.factor = .18
+    smooth.iterations = 1
     apply(obj, smooth)
     obj.data.calc_loop_triangles()
     dec = obj.modifiers.new("Triangle budget", "DECIMATE")
@@ -264,6 +378,7 @@ def make_shell(p, budget):
     dec.use_collapse_triangulate = True
     dec.use_symmetry = False
     apply(obj, dec)
+    cut_outfit_boundaries(obj, p, a)
     outward(obj, triangulate=True)
     floor = min(v.co.z for v in obj.data.vertices)
     top = max(v.co.z for v in obj.data.vertices)
@@ -271,8 +386,13 @@ def make_shell(p, budget):
     for vertex in obj.data.vertices:
         vertex.co.z = (vertex.co.z - floor) * z_scale
     obj.data.update()
+    # Smooth shading suppresses incidental triangulation. Silhouette and
+    # deliberate broad planes define the style, rather than noisy triangle facets.
+    for face in obj.data.polygons:
+        face.use_smooth = True
     # Transport landmark heights through the same normalization as the shell.
     a["floor"], a["z_scale"] = floor, z_scale
+    paint_outfit(obj, p, a)
     return obj, a
 
 
@@ -451,6 +571,42 @@ def duplicate_and_solidify(shell, name, selected):
     obj = mesh_object(name, [v - center for v in vertices], faces)
     obj.location = center
     outward(obj)
+    # Match the copied top surface to the shell's shading normals. This keeps
+    # inactive regions visually continuous when the app gives them one material.
+    # Bottom and rim normals still point out of the solid muscle volume.
+    shading_normals = [(0, 0, 0)] * len(obj.data.loops)
+    for face in obj.data.polygons:
+        face.use_smooth = True
+        top = all(i >= n for i in face.vertices)
+        bottom = all(i < n for i in face.vertices)
+        for loop_index in face.loop_indices:
+            index = obj.data.loops[loop_index].vertex_index
+            normal = source.vertices[ids[index % n]].normal.copy()
+            if bottom:
+                normal.negate()
+            elif not top:
+                normal = face.normal.copy()
+            shading_normals[loop_index] = tuple(normal)
+    obj.data.normals_split_custom_set(shading_normals)
+    # Copy corner colors from each source triangle as well as its geometry.
+    # This prevents inactive overlays from revealing themselves over the shirt.
+    source_colors = source.color_attributes["Outfit"]
+    source_face_colors = {
+        frozenset(remap[i] for i in source.polygons[f].vertices):
+            tuple(source_colors.data[source.polygons[f].loop_start].color)
+        for f in selected
+    }
+    vertex_colors = {}
+    for key, color in source_face_colors.items():
+        for index in key:
+            vertex_colors.setdefault(index, color)
+    colors = obj.data.color_attributes.new(name="Outfit", type="FLOAT_COLOR", domain="CORNER")
+    for face in obj.data.polygons:
+        key = frozenset(i % n for i in face.vertices)
+        color = source_face_colors.get(key, vertex_colors[next(iter(key))])
+        for loop_index in face.loop_indices:
+            colors.data[loop_index].color = color
+    obj.data.color_attributes.active_color = colors
     return obj
 
 
@@ -548,13 +704,15 @@ def verify_glb(path, expected_triangles):
         for primitive in document["meshes"][node["mesh"]]["primitives"]:
             require(primitive.get("mode", 4) == 4, "GLB has nontriangle primitives")
             require("material" not in primitive, "GLB contains a material assignment")
+            require("COLOR_0" in primitive["attributes"], "Missing outfit vertex colors")
+            require("NORMAL" in primitive["attributes"], "Missing continuous shading normals")
             total += document["accessors"][primitive["indices"]]["count"] // 3
     require(total == expected_triangles and total < TRIANGLE_LIMIT, "GLB triangle mismatch")
 
 
 def build_and_export(sex, p, out):
     # Reduce only the shell BEFORE copying its faces, so overlays always match it.
-    for budget in (14500, 12500, 11000, 9500):
+    for budget in (12000, 10000, 8500, 7000):
         clear_scene()
         shell, landmarks = make_shell(p, budget)
         patches = select_patches(shell, regions(p, landmarks))
@@ -573,6 +731,8 @@ def build_and_export(sex, p, out):
         export_animations=False, export_skins=False, export_morph=False,
         export_cameras=False, export_lights=False, export_texcoords=False,
         export_attributes=False, export_extras=False,
+        export_vertex_color="ACTIVE", export_all_vertex_colors=False,
+        export_active_vertex_color_when_no_material=True,
     )
     require("FINISHED" in result and path.is_file(), f"Export failed: {path}")
     verify_glb(path, total)
