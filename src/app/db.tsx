@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { openCapacitorDb } from '@/db/capacitor';
 import { prepareDb } from '@/db/open';
 import { DbError, type Db } from '@/db/types';
+import { reconcileSafetyCopy } from '@/platform/backup';
 import { shareText, stamp, writePrivateText } from '@/platform/files';
 
 const DbContext = createContext<Db | null>(null);
@@ -20,12 +21,19 @@ export function DbProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>({ status: 'loading' });
   const { t } = useTranslation();
 
-  const open = useCallback(async () => {
+  // Concurrent opens (StrictMode's double effect in dev, a retry tapped twice) share one attempt:
+  // two connections migrating the same file at once would collide on the pending migrations.
+  const opening = useRef<Promise<void> | null>(null);
+  const open = useCallback(() => (opening.current ??= openOnce().finally(() => (opening.current = null))), []);
+  const openOnce = async () => {
     setState({ status: 'loading' });
     let db: Db | null = null;
     try {
       db = await openCapacitorDb();
       await prepareDb(db, (from, to) => safetyExport(db!, from, to));
+      // Finish an import interrupted between its commit and the promotion of its undo copy,
+      // before any screen (writer) mounts. A file error here must not keep the app from opening.
+      await reconcileSafetyCopy(db).catch((e: unknown) => console.error('safety copy reconcile failed', e));
       // Dev-only console access: `__db.query('SELECT …')`, `__seed(90)`.
       if (import.meta.env.DEV) {
         const w = window as unknown as { __db: Db; __seed: (days?: number) => Promise<string> };
@@ -38,7 +46,7 @@ export function DbProvider({ children }: { children: ReactNode }) {
       console.error(error);
       setState({ status: 'error', error, db });
     }
-  }, []);
+  };
 
   useEffect(() => {
     void open();

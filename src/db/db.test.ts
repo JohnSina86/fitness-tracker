@@ -16,45 +16,45 @@ describe('migrations', () => {
   it('applies the initial schema and sets user_version', async () => {
     expect(await userVersion(db)).toBe(0);
     const r = await migrate(db, MIGRATIONS);
-    expect(r).toEqual({ from: 0, to: 1 });
-    expect(await userVersion(db)).toBe(1);
+    expect(r).toEqual({ from: 0, to: 2 });
+    expect(await userVersion(db)).toBe(2);
     const tables = await db.query<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name");
     expect(tables.map((t) => t.name)).toEqual([
-      'cardio_entry', 'checkin', 'exercise', 'exercise_muscle', 'exercise_revision', 'profile',
+      'app_meta', 'cardio_entry', 'checkin', 'exercise', 'exercise_muscle', 'exercise_revision', 'profile',
       'report', 'report_revision', 'report_series', 'resting_hr', 'set_entry', 'workout', 'workout_exercise',
     ]);
   });
 
   it('is idempotent', async () => {
     await migrate(db, MIGRATIONS);
-    expect(await migrate(db, MIGRATIONS)).toEqual({ from: 1, to: 1 });
+    expect(await migrate(db, MIGRATIONS)).toEqual({ from: 2, to: 2 });
   });
 
   it('calls beforeMigrate once, only when something is pending', async () => {
     const calls: Array<[number, number]> = [];
     await migrate(db, MIGRATIONS, { beforeMigrate: async (f, t) => void calls.push([f, t]) });
     await migrate(db, MIGRATIONS, { beforeMigrate: async (f, t) => void calls.push([f, t]) });
-    expect(calls).toEqual([[0, 1]]);
+    expect(calls).toEqual([[0, 2]]);
   });
 
   it('a failing migration rolls back entirely and leaves the version unchanged', async () => {
     await migrate(db, MIGRATIONS);
     const bad: Migration = {
-      version: 2,
+      version: 3,
       name: 'bad',
       async up(t) {
         await t.execute('CREATE TABLE should_not_exist (x INTEGER)');
         await t.run("INSERT INTO profile (id, name) VALUES (1, 'x')"); // violates NOT NULL
       },
     };
-    await expect(migrate(db, [...MIGRATIONS, bad])).rejects.toMatchObject({ code: 'migration_failed', info: { from: 1, to: 2, failedVersion: 2, appliedThrough: 1 } });
-    expect(await userVersion(db)).toBe(1);
+    await expect(migrate(db, [...MIGRATIONS, bad])).rejects.toMatchObject({ code: 'migration_failed', info: { from: 2, to: 3, failedVersion: 3, appliedThrough: 2 } });
+    expect(await userVersion(db)).toBe(2);
     const t = await db.query("SELECT name FROM sqlite_master WHERE name = 'should_not_exist'");
     expect(t).toEqual([]);
   });
 
   it('rejects gaps in version numbering', async () => {
-    const skip: Migration = { version: 3, name: 'skip', up: async () => {} };
+    const skip: Migration = { version: 4, name: 'skip', up: async () => {} };
     await expect(migrate(db, [...MIGRATIONS, skip])).rejects.toMatchObject({ code: 'migration_failed' });
   });
 });

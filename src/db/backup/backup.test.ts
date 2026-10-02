@@ -37,7 +37,7 @@ describe('export / validate / import', () => {
   it('round-trips every table', async () => {
     const env = await exportAll(db);
     expect(env.format).toBe('fittrack-backup');
-    expect(env.schemaVersion).toBe(1);
+    expect(env.schemaVersion).toBe(2);
     expect(env.data.profile).toHaveLength(1);
     expect(env.data.report_series).toHaveLength(1);
     expect(env.data.exercise_muscle).toEqual([{ exercise_id: squatId, muscle: 'quads', role: 'primary' }]);

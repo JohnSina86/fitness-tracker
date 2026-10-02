@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router';
 import { useDb } from '@/app/db';
 import { useProfileStore } from '@/app/profileStore';
 import { fmtNum } from '@/i18n/format';
-import { exportBackup, inspectBackup, latestSafetyCopy, performImport, pickBackupFile, reconcileSafetyCopy, restoreSafetyCopy, shareBackup, shareSafetyCopy, type ExportResult, type Inspection, type SafetyCopy } from '@/platform/backup';
+import { exportBackup, inspectBackup, latestSafetyCopy, performImport, pickBackupFile, restoreSafetyCopy, shareBackup, shareSafetyCopy, type ExportResult, type Inspection, type SafetyCopy } from '@/platform/backup';
 import { reconcileNotifications } from '@/platform/notifications';
 
 /**
@@ -29,11 +29,9 @@ export function BackupSection({ onReplaced }: { onReplaced?: () => void }) {
   const [importPassword, setImportPassword] = useState('');
   const [imported, setImported] = useState(false);
   const [safety, setSafety] = useState<SafetyCopy | null>(null);
-  const refreshSafety = useCallback(() => void latestSafetyCopy().then(setSafety), []);
-  useEffect(() => {
-    // Finish any import interrupted between commit and promotion, then show the current copy.
-    void reconcileSafetyCopy(db).finally(refreshSafety);
-  }, [db, refreshSafety]);
+  // `latestSafetyCopy` first finishes any import interrupted between its commit and the promotion of its copy.
+  const refreshSafety = useCallback(() => void latestSafetyCopy(db).then(setSafety, () => setSafety(null)), [db]);
+  useEffect(refreshSafety, [refreshSafety]);
 
   /** After any replacement: reload the profile, re-plan reminders, refresh the safety-copy state. */
   const afterReplace = async () => {
@@ -191,7 +189,7 @@ export function BackupSection({ onReplaced }: { onReplaced?: () => void }) {
           <p className="hint">{t('backup.safetyKept', { date: safety.exportedAt.slice(0, 10) || '—' })}</p>
           <div className="row">
             <button type="button" className="cyber-btn ghost" disabled={busy !== null} onClick={() => void doRestore()}>{t('backup.restorePrevious')}</button>
-            <button type="button" className="cyber-btn ghost" disabled={busy !== null} onClick={() => void shareSafetyCopy(t('backup.title'))}>{t('backup.shareCopy')}</button>
+            <button type="button" className="cyber-btn ghost" disabled={busy !== null} onClick={() => void shareSafetyCopy(db, t('backup.title'))}>{t('backup.shareCopy')}</button>
           </div>
         </div>
       )}

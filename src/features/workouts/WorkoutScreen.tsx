@@ -5,7 +5,7 @@ import { useDb } from '@/app/db';
 import { useProfile } from '@/app/profileStore';
 import { columnSpec } from '@/db/backup/schema';
 import type { Exercise } from '@/db/repos/exercise';
-import { workoutRepo, WorkoutError, hasPerformedEntry, type SetEntry, type SetPatch, type Workout, type WorkoutEntry } from '@/db/repos/workout';
+import { workoutRepo, WorkoutError, hasPerformedEntry, type CardioPatch, type SetEntry, type SetPatch, type Workout, type WorkoutEntry } from '@/db/repos/workout';
 import type { Db } from '@/db/types';
 import { isPerformedSet } from '@/domain/performed';
 import { suggestNext, type Suggestion } from '@/domain/progression';
@@ -27,82 +27,113 @@ const LIMIT = {
   avgHr: columnSpec('cardio_entry', 'avg_hr').range!,
 };
 
+/** One queued write: a set patch or a cardio patch, keyed by the row it belongs to. */
+type Job = { kind: 'set'; patch: SetPatch } | { kind: 'cardio'; patch: CardioPatch };
+type Queued = { job: Job; timer: ReturnType<typeof setTimeout> | null };
+
+function mergeJobs(older: Job, newer: Job | undefined): Job {
+  if (!newer) return older;
+  return newer.kind === 'set' && older.kind === 'set' ? { kind: 'set', patch: { ...older.patch, ...newer.patch } } : newer.kind === 'cardio' && older.kind === 'cardio' ? { kind: 'cardio', patch: { ...older.patch, ...newer.patch } } : newer;
+}
+
 /**
- * Pending set edits, managed in one place: typed values are debounced per set,
- * merged, and can be flushed (before Finish), cancelled (when the set is
- * removed) or folded into an explicit action ("use plan"). Failures surface
- * through `onError` instead of vanishing in a timer.
+ * Pending edits of the logger, managed in one place: typed values (set fields
+ * and cardio fields alike) are debounced per row, merged, and can be flushed
+ * (before Finish), cancelled (when the row is removed) or folded into an
+ * explicit action ("use plan"). Queued patches and in-flight writes are kept
+ * apart: a write takes its patch out of the queue when it starts, so later
+ * edits queue afresh and a settled write can never be waited on twice. A
+ * failed write puts its patch back underneath anything newer (dirty, no
+ * retry timer) and reports it, so Finish cannot proceed over it.
  */
-class SetAutosave {
-  private pending = new Map<string, { timer: ReturnType<typeof setTimeout> | null; patch: SetPatch; inflight?: Promise<void> }>();
+class Autosave {
+  private queued = new Map<string, Queued>();
+  private inflight = new Map<string, Promise<void>>();
   constructor(
     private db: Db,
     private onSaved: () => Promise<void>,
     private onError: (e: unknown) => void,
   ) {}
 
-  queue(setId: string, patch: SetPatch): void {
-    const prev = this.pending.get(setId);
-    if (prev?.timer) clearTimeout(prev.timer);
-    const merged = { ...prev?.patch, ...patch };
-    this.pending.set(setId, { patch: merged, timer: setTimeout(() => void this.commit(setId).then(this.onSaved, () => undefined), AUTOSAVE_MS) });
+  queueSet(setId: string, patch: SetPatch): void {
+    this.queue(setId, { kind: 'set', patch });
   }
 
-  /**
-   * Writes one set's pending patch now (no-op if nothing is pending). A
-   * refused or failed write keeps the patch pending (dirty, no retry timer),
-   * reports it, and rethrows so Finish cannot proceed over it.
-   */
-  async commit(setId: string): Promise<void> {
-    const p = this.pending.get(setId);
+  queueCardio(entryId: string, patch: CardioPatch): void {
+    this.queue(entryId, { kind: 'cardio', patch });
+  }
+
+  private queue(key: string, job: Job): void {
+    const prev = this.queued.get(key);
+    if (prev?.timer) clearTimeout(prev.timer);
+    this.queued.set(key, { job: prev ? mergeJobs(prev.job, job) : job, timer: setTimeout(() => void this.commit(key).then(this.onSaved, () => undefined), AUTOSAVE_MS) });
+  }
+
+  private write(key: string, job: Job): Promise<void> {
+    return (job.kind === 'set' ? workoutRepo.updateSet(this.db, key, job.patch) : workoutRepo.setCardio(this.db, key, job.patch)).then(() => undefined);
+  }
+
+  /** Writes one row's queued patch now (no-op if nothing is queued); waits for that row's in-flight write first. */
+  async commit(key: string): Promise<void> {
+    const flying = this.inflight.get(key);
+    if (flying) {
+      await flying.catch(() => undefined);
+      return this.commit(key);
+    }
+    const p = this.queued.get(key);
     if (!p) return;
     if (p.timer) clearTimeout(p.timer);
-    // One write per set at a time: a flush that meets an in-flight write waits for it, then re-checks.
-    if (p.inflight) {
-      await p.inflight.catch(() => undefined);
-      return this.commit(setId);
-    }
-    const write = workoutRepo.updateSet(this.db, setId, p.patch).then(() => undefined);
-    p.inflight = write;
+    this.queued.delete(key);
+    const write = this.write(key, p.job);
+    this.inflight.set(key, write);
     try {
       await write;
-      if (this.pending.get(setId) === p) this.pending.delete(setId);
     } catch (e) {
-      // Keep the rejected patch only if nothing newer replaced or cancelled it meanwhile.
-      if (this.pending.get(setId) === p) this.pending.set(setId, { patch: p.patch, timer: null });
+      const newer = this.queued.get(key);
+      if (newer?.timer) clearTimeout(newer.timer);
+      this.queued.set(key, { job: mergeJobs(p.job, newer?.job), timer: null });
       this.onError(e);
       throw e;
+    } finally {
+      this.inflight.delete(key);
     }
   }
 
-  /** Takes a set's pending patch without writing it (the caller folds it into its own write). */
-  take(setId: string): SetPatch {
-    const p = this.pending.get(setId);
+  /** Takes a set's queued patch without writing it (the caller folds it into its own write). */
+  takeSet(setId: string): SetPatch {
+    const p = this.queued.get(setId);
     if (!p) return {};
     if (p.timer) clearTimeout(p.timer);
-    this.pending.delete(setId);
-    return p.patch;
+    this.queued.delete(setId);
+    return p.job.kind === 'set' ? p.job.patch : {};
   }
 
-  cancel(setId: string): void {
-    this.take(setId);
+  cancel(key: string): void {
+    const p = this.queued.get(key);
+    if (p?.timer) clearTimeout(p.timer);
+    this.queued.delete(key);
   }
 
-  /** Forgets one queued field (the text became invalid after a valid prefix was queued), keeping the rest. */
-  dropField(setId: string, field: keyof SetPatch): void {
-    const p = this.pending.get(setId);
-    if (!p || !(field in p.patch)) return;
-    const { [field]: _dropped, ...rest } = p.patch;
-    if (Object.keys(rest).length === 0) this.cancel(setId);
-    else this.pending.set(setId, { ...p, patch: rest });
+  /** Forgets queued fields (their text became invalid after a valid prefix was queued), keeping the rest. Unsent changes only. */
+  dropFields(key: string, fields: string[]): void {
+    const p = this.queued.get(key);
+    if (!p) return;
+    const rest = Object.fromEntries(Object.entries(p.job.patch).filter(([k]) => !fields.includes(k)));
+    if (Object.keys(rest).length === 0) this.cancel(key);
+    else this.queued.set(key, { job: { kind: p.job.kind, patch: rest } as Job, timer: p.timer });
   }
 
-  /** Writes everything pending; throws the first failure after attempting all. */
+  /** Rows with a queued or in-flight write. */
+  get size(): number {
+    return new Set([...this.queued.keys(), ...this.inflight.keys()]).size;
+  }
+
+  /** Writes everything queued or in flight; throws the first failure after attempting all. */
   async flush(): Promise<void> {
     let failure: unknown = null;
-    for (const id of [...this.pending.keys()]) {
+    for (const key of new Set([...this.queued.keys(), ...this.inflight.keys()])) {
       try {
-        await this.commit(id);
+        await this.commit(key);
       } catch (e) {
         failure ??= e;
       }
@@ -110,13 +141,13 @@ class SetAutosave {
     if (failure) throw failure;
   }
 
-  /** On unmount: write what is pending without waiting for the screen. */
+  /** On unmount: write what is queued without waiting for the screen. */
   flushDetached(): void {
-    for (const [id, p] of this.pending) {
+    for (const [key, p] of this.queued) {
       if (p.timer) clearTimeout(p.timer);
-      void workoutRepo.updateSet(this.db, id, p.patch).catch(() => undefined);
+      void this.write(key, p.job).catch(() => undefined);
     }
-    this.pending.clear();
+    this.queued.clear();
   }
 }
 
@@ -166,8 +197,8 @@ export function WorkoutScreen() {
     }
   }, [db, id]);
 
-  const autosave = useRef<SetAutosave | null>(null);
-  if (!autosave.current) autosave.current = new SetAutosave(db, refresh, (e) => setError(describeError(e)));
+  const autosave = useRef<Autosave | null>(null);
+  if (!autosave.current) autosave.current = new Autosave(db, refresh, (e) => setError(describeError(e)));
   useEffect(() => {
     const a = autosave.current!;
     return () => a.flushDetached();
@@ -208,9 +239,15 @@ export function WorkoutScreen() {
       return;
     }
     try {
-      await save.flush(); // typed values first; a refused value keeps the workout open
-    } catch {
-      await refresh(); // the error line is already set by the autosave
+      // Typed values first (sets and cardio alike); a refused value keeps the workout open.
+      // Edits made while the flush ran are flushed too, so nothing on screen is left unsaved.
+      for (let round = 0; save.size > 0; round++) {
+        if (round === 5) throw new WorkoutError('invalid_value');
+        await save.flush();
+      }
+    } catch (e) {
+      if (!error) setError(describeError(e)); // the autosave already reported its own failure
+      await refresh();
       return;
     }
     try {
@@ -268,7 +305,7 @@ export function WorkoutScreen() {
 type Run = (action: () => Promise<void>) => Promise<void>;
 type Validity = (fieldId: string, ok: boolean) => void;
 
-function EntryCard({ entry, workout, lang, dob, suggestion, autosave, run, validity }: { entry: WorkoutEntry; workout: Workout; lang: Language; dob: string; suggestion: Suggestion | null; autosave: SetAutosave; run: Run; validity: Validity }) {
+function EntryCard({ entry, workout, lang, dob, suggestion, autosave, run, validity }: { entry: WorkoutEntry; workout: Workout; lang: Language; dob: string; suggestion: Suggestion | null; autosave: Autosave; run: Run; validity: Validity }) {
   const { t } = useTranslation();
   const db = useDb();
   const mode = entry.exercise.trackingMode;
@@ -303,7 +340,7 @@ function EntryCard({ entry, workout, lang, dob, suggestion, autosave, run, valid
       )}
 
       {mode === 'cardio' ? (
-        <CardioEditor entry={entry} workoutDate={workout.localDate} dob={dob} lang={lang} run={run} validity={validity} />
+        <CardioEditor entry={entry} workoutDate={workout.localDate} dob={dob} lang={lang} autosave={autosave} validity={validity} />
       ) : (
         <>
           <div className="sets">
@@ -326,23 +363,28 @@ function EntryCard({ entry, workout, lang, dob, suggestion, autosave, run, valid
   );
 }
 
-function SetRow({ index, set, mode, benchmark, lang, autosave, run, validity }: { index: number; set: SetEntry; mode: TrackingMode; benchmark: boolean; lang: Language; autosave: SetAutosave; run: Run; validity: Validity }) {
+function SetRow({ index, set, mode, benchmark, lang, autosave, run, validity }: { index: number; set: SetEntry; mode: TrackingMode; benchmark: boolean; lang: Language; autosave: Autosave; run: Run; validity: Validity }) {
   const { t } = useTranslation();
   const db = useDb();
-  const save = (patch: SetPatch) => autosave.queue(set.id, patch);
+  const save = (patch: SetPatch) => autosave.queueSet(set.id, patch);
+  // Bumped by explicit actions that replace what was typed; the inputs then show the stored value again.
+  const [revision, setRevision] = useState(0);
   // A numeric field: a valid value is queued; text that turns invalid afterwards withdraws that field's queued value.
   const num = (field: 'loadKg' | 'reps' | 'seconds') => ({
     fieldId: `${set.id}:${field}`,
     validity,
+    revision,
     onChange: (v: number | null) => save({ [field]: v }),
-    onInvalid: () => autosave.dropField(set.id, field),
+    onInvalid: () => autosave.dropFields(set.id, [field]),
   });
 
   // "Use plan" is the later, explicit action: it wins over a value typed a moment ago,
   // but other pending fields (RPE, set type) are kept and written in the same update.
-  const usePlan = () =>
-    run(async () => {
-      const typed = autosave.take(set.id);
+  // Whatever happened, the typed values are no longer queued, so the inputs are told
+  // to show the stored values (an older autosave acknowledgement cannot do that).
+  const usePlan = async () => {
+    await run(async () => {
+      const typed = autosave.takeSet(set.id);
       await workoutRepo.updateSet(db, set.id, {
         ...typed,
         ...(set.plannedLoadKg !== null ? { loadKg: set.plannedLoadKg } : {}),
@@ -350,6 +392,8 @@ function SetRow({ index, set, mode, benchmark, lang, autosave, run, validity }: 
         ...(set.plannedSeconds !== null ? { seconds: set.plannedSeconds } : {}),
       });
     });
+    setRevision((r) => r + 1);
+  };
 
   const removeSet = () =>
     run(async () => {
@@ -398,7 +442,7 @@ function SetRow({ index, set, mode, benchmark, lang, autosave, run, validity }: 
  * where an integer is required) is marked invalid and never sent, so the
  * field cannot show as recorded what was not saved.
  */
-function NumInput({ value, planned, lang, label, integer, min = 0, max = Infinity, fieldId, validity, onChange, onInvalid }: { value: number | null; planned: number | null; lang: Language; label: string; integer?: boolean; min?: number; max?: number; fieldId?: string; validity?: Validity; onChange: (v: number | null) => void; onInvalid?: () => void }) {
+function NumInput({ value, planned, lang, label, integer, min = 0, max = Infinity, fieldId, validity, revision = 0, onChange, onInvalid }: { value: number | null; planned: number | null; lang: Language; label: string; integer?: boolean; min?: number; max?: number; fieldId?: string; validity?: Validity; revision?: number; onChange: (v: number | null) => void; onInvalid?: () => void }) {
   const { t } = useTranslation();
   const fmt = (v: number | null) => (v === null ? '' : lang === 'fa' ? toPersianDigits(v) : String(v));
   const [text, setText] = useState(fmt(value));
@@ -423,6 +467,14 @@ function NumInput({ value, planned, lang, label, integer, min = 0, max = Infinit
     setText(fmt(value));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, lang]);
+  useEffect(() => {
+    // An explicit action replaced the typed value: the stored value is authoritative again.
+    if (revision === 0) return;
+    dirtyRef.current = undefined;
+    report(true);
+    setText(fmt(value));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revision]);
   useEffect(() => () => { if (fieldId && validity) validity(fieldId, true); }, [fieldId, validity]);
   return (
     <input
@@ -454,17 +506,18 @@ function NumInput({ value, planned, lang, label, integer, min = 0, max = Infinit
   );
 }
 
-function CardioEditor({ entry, workoutDate, dob, lang, run, validity }: { entry: WorkoutEntry; workoutDate: string; dob: string; lang: Language; run: Run; validity: Validity }) {
+function CardioEditor({ entry, workoutDate, dob, lang, autosave, validity }: { entry: WorkoutEntry; workoutDate: string; dob: string; lang: Language; autosave: Autosave; validity: Validity }) {
   const { t } = useTranslation();
-  const db = useDb();
   const c = entry.cardio;
+  // Cardio edits go through the same save manager as set edits: debounced, retried by Finish, never silently lost.
+  const save = (patch: CardioPatch) => autosave.queueCardio(entry.id, patch);
   const hrMax = hrMaxTanaka(ageAt(dob, workoutDate));
   const flagged = c?.avgHr !== null && c?.avgHr !== undefined && c.avgHr > hrMax;
   return (
     <div className="sets">
       <div className="set-head"><span>{t('workout.duration')} ({t('common.min')})</span><span>{t('workout.avgHr')} ({t('common.bpm')})</span></div>
       <div className="set-row cardio">
-        <NumInput value={c?.durationMin ?? null} planned={c?.plannedDurationMin ?? null} lang={lang} label={t('workout.duration')} min={LIMIT.durationMin[0]} max={LIMIT.durationMin[1]} fieldId={`${entry.id}:duration`} validity={validity} onChange={(v) => void run(() => workoutRepo.setCardio(db, entry.id, { durationMin: v }).then(() => undefined))} />
+        <NumInput value={c?.durationMin ?? null} planned={c?.plannedDurationMin ?? null} lang={lang} label={t('workout.duration')} min={LIMIT.durationMin[0]} max={LIMIT.durationMin[1]} fieldId={`${entry.id}:duration`} validity={validity} onChange={(v) => save({ durationMin: v })} onInvalid={() => autosave.dropFields(entry.id, ['durationMin'])} />
         <NumInput
           value={c?.avgHr ?? null}
           planned={null}
@@ -475,7 +528,8 @@ function CardioEditor({ entry, workoutDate, dob, lang, run, validity }: { entry:
           max={LIMIT.avgHr[1]}
           fieldId={`${entry.id}:avgHr`}
           validity={validity}
-          onChange={(v) => void run(() => workoutRepo.setCardio(db, entry.id, { avgHr: v, hrFlag: v !== null && v > hrMax }).then(() => undefined))}
+          onChange={(v) => save({ avgHr: v, hrFlag: v !== null && v > hrMax })}
+          onInvalid={() => autosave.dropFields(entry.id, ['avgHr', 'hrFlag'])}
         />
       </div>
       {flagged && <p className="hint" role="status">{t('workout.hrFlagged', { max: fmtNum(Math.round(hrMax), lang) })}</p>}

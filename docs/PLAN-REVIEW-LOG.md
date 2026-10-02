@@ -257,3 +257,28 @@ Scope: the screens changed by the fix rounds (logger, Backup, Library, Trends mo
 - Runner result: `scratchpad/claudex/inspect-5/claudex-3riryp_9/result.json`, status `failed`, 29 s, Codex CLI 0.154.0 exit 1.
 - Cause (Codex stdout): "You have no credits remaining. Add credits to continue using the API" — the OpenAI account behind the Codex CLI is out of credits. Five reconnect attempts, then `turn.failed`. The prompt and snapshot (`3966376`, 69 files hashed) were prepared correctly.
 - Consequence: snapshot `3966376` (fix round 5 + UI polish) is **uninspected**. This is not counted as approval and no other provider was substituted. To run it: add credits, then re-run the same `inspect` command (fresh session, base `e7edf76`).
+
+## Inspection 5 (re-run after credits were added) — 2026-10-02 (fresh Codex session, builder = Claude)
+- Runner result: `scratchpad/claudex/inspect-5b/claudex-yt64b6d4/result.json`. Fresh session `01a0fada-4fb4-7903-9d73-7f2a3ab3ceb3`, CLI 0.154.0, model: CLI default (not observable), 559 s.
+- Base `e7edf76`; inspected snapshot `3966376` (plan SHA256 and 69 manifest hashes verified; both GLBs parsed).
+- Verdict: **REVISE** — 5 findings (1 high, 4 medium). "Material defects remain in import recovery and workout persistence. Static review found no additional material scoring or notification defect." Limitations: static review only; device, crash, native file, release-upgrade, rendering and Persian interaction unverified.
+
+| ID | Sev | Finding (reviewer) | Position |
+|---|---|---|---|
+| I5-01 | high | Crash recovery infers whether an import committed by comparing the pending snapshot with the current data, and only when the Backup screen mounts; a rolled-back import followed by ordinary edits makes the stale snapshot look committed and it overwrites the real undo copy. | Accept |
+| I5-02 | medium | The transaction commits before the file promotion; a refused rename makes `performImport` throw after the data changed, so the app state is not reloaded and a retry overwrites the pending copy with the imported data. | Accept |
+| I5-03 | medium | "Use plan" writes the planned values but does not reset the input's dirty marker, so the input keeps showing the typed value while the database holds the planned one. | Accept |
+| I5-04 | medium | Cardio edits bypass the save manager: a failed write leaves the field showing the unsaved value and Finish does not retry it. | Accept |
+| I5-05 | medium | `dropField` copies the pending object including its settled in-flight promise; `commit` then awaits the same promise and recurses forever, so Finish can hang. | Accept |
+
+### Fix round 6 — 2026-10-02 (host = builder; **uninspected**: the inspection budget is exhausted, the loop is closed)
+| ID | Action taken |
+|---|---|
+| I5-01 | New table `app_meta` (migration **002**, not part of any backup, so it survives the swap). `performImport` generates an import id, writes it into the pending copy and, inside the same transaction as the replacement, into `app_meta.last_import_id`. Recovery (`reconcileSafetyCopy`) promotes the pending copy only when its id equals the committed one and deletes it otherwise; it never looks at mutable data. It runs in `DbProvider` before any screen mounts, at the start of every import (under the data lock) and whenever the safety copy is read. Tests: `src/platform/backup.test.ts` (in-memory private store), including the reviewer's scenario (rolled-back import, then an edit, then recovery keeps the real undo copy). |
+| I5-02 | After the transaction commits the import has happened: the generation is bumped and the call succeeds even if the promotion fails (logged); the pending copy is kept and finished by the next reconcile, which runs before the next import can write a new pending copy. `latestSafetyCopy`/`restoreSafetyCopy`/`shareSafetyCopy` take the DB and reconcile first, so a restore after a stuck promotion restores the committed pending copy, not the older one. Tests. |
+| I5-03 | `NumInput` takes a `revision`; "Use plan" bumps the set's revision after its write (and after the refresh), which clears the dirty marker and the invalid state and shows the stored value. Verified in the browser: type 90, tap "Use plan" within the debounce → database 135, input 135. |
+| I5-04 | `SetAutosave` → `Autosave`, keyed by row with a job kind (`set` → `updateSet`, `cardio` → `setCardio`). Both cardio fields queue through it (debounced, merged, retried by Finish, dropped when the text turns invalid). Finish flushes until nothing is queued or in flight (bounded), so edits made during the flush are written too. Verified in the browser: duration typed and Finish tapped immediately → completed workout holds the new duration. |
+| I5-05 | Queued patches and in-flight writes are separate maps. `commit` takes the patch out of the queue before writing; a failed write is re-queued underneath anything newer; the flight entry is cleared in `finally`. `dropFields` touches only unsent changes. A settled promise can no longer be awaited twice. |
+| (dev) | `DbProvider` shares one open attempt between concurrent calls: with two migrations, StrictMode's double effect in the dev build made two connections race on migration 2 (console error only; production runs the effect once). |
+
+Proof: `npx vitest run` → 206 passed (8 new); `npx tsc --noEmit -p tsconfig.json` clean; logger smoke-tested in the browser preview (use-plan race, cardio autosave, Finish with a pending edit, dev DB upgraded 1 → 2). Debug APK rebuilt from this code. These edits have not been inspected by the other provider.
