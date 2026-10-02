@@ -252,3 +252,8 @@ All nine are accepted and individually small; none affects scoring. The fix and 
 
 ### UI/UX suite Polish pass — 2026-10-02 (after fix round 5, before inspection 5)
 Scope: the screens changed by the fix rounds (logger, Backup, Library, Trends monthly chart, hero), live at 375 px with seeded data. Found one Fail on the main logging path — kg/reps inputs squeezed to 18 px by the row's action buttons — fixed by moving the actions to their own line (inputs now 52×44 measured), and one Warning (destructive Restore styled like Share) fixed with the dialog-ellipsis convention. Report appended to `docs/ui-report.md` (self-audit, indicative 100 % after fixes). Included in the inspection-5 snapshot.
+
+## Inspection 5 — 2026-10-02: NOT RUN (operational failure, not a verdict)
+- Runner result: `scratchpad/claudex/inspect-5/claudex-3riryp_9/result.json`, status `failed`, 29 s, Codex CLI 0.154.0 exit 1.
+- Cause (Codex stdout): "You have no credits remaining. Add credits to continue using the API" — the OpenAI account behind the Codex CLI is out of credits. Five reconnect attempts, then `turn.failed`. The prompt and snapshot (`3966376`, 69 files hashed) were prepared correctly.
+- Consequence: snapshot `3966376` (fix round 5 + UI polish) is **uninspected**. This is not counted as approval and no other provider was substituted. To run it: add credits, then re-run the same `inspect` command (fresh session, base `e7edf76`).
