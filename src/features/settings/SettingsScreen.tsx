@@ -5,9 +5,10 @@ import { NumberField } from '@/app/components/NumberField';
 import { Segmented } from '@/app/components/Segmented';
 import { useDb } from '@/app/db';
 import { useProfile, useProfileStore } from '@/app/profileStore';
-import { profileRepo, restingHrRepo } from '@/db/repos/profile';
+import { ProfileError, profileRepo, restingHrRepo } from '@/db/repos/profile';
 import { seriesRepo, SeriesError } from '@/db/repos/series';
-import type { Calendar, Language } from '@/domain/types';
+import { ageAt } from '@/domain/trimp';
+import type { Calendar, Language, Sex } from '@/domain/types';
 import { fmtNum } from '@/i18n/format';
 import { clock } from '@/platform/clock';
 import { permissionState, type PermissionState } from '@/platform/notifications';
@@ -53,6 +54,42 @@ export function SettingsScreen() {
     flash();
   };
 
+  // Identity fields promised as editable at onboarding. Each saves on its own once valid;
+  // an invalid value is shown with the onboarding message and never written.
+  const [name, setName] = useState(profile.name);
+  const [dob, setDob] = useState(profile.dob);
+  const [heightCm, setHeightCm] = useState<number | null>(profile.heightCm);
+  const [identityError, setIdentityError] = useState<'name' | 'dob' | 'height' | null>(null);
+  const today = clock.get().today();
+  const saveIdentity = async (p: Parameters<typeof update>[1], field: 'name' | 'dob' | 'height') => {
+    try {
+      await patch(p);
+      setIdentityError(null);
+    } catch (e) {
+      setIdentityError(e instanceof ProfileError ? field : null);
+      if (!(e instanceof ProfileError)) throw e;
+    }
+  };
+  const saveName = () => {
+    const v = name.trim();
+    if (!v) return setIdentityError('name');
+    setIdentityError(null);
+    if (v !== profile.name) void saveIdentity({ name: v }, 'name');
+  };
+  const saveDob = (v: string) => {
+    setDob(v);
+    const age = /^\d{4}-\d{2}-\d{2}$/.test(v) ? ageAt(v, today) : NaN;
+    if (!(age >= 10 && age <= 100)) return setIdentityError('dob');
+    setIdentityError(null);
+    if (v !== profile.dob) void saveIdentity({ dob: v }, 'dob');
+  };
+  const saveHeight = (v: number | null) => {
+    setHeightCm(v);
+    if (v === null || !Number.isInteger(v) || v < 100 || v > 250) return setIdentityError('height');
+    setIdentityError(null);
+    if (v !== profile.heightCm) void saveIdentity({ heightCm: v }, 'height');
+  };
+
   const switchCalendar = async (reportCalendar: Calendar) => {
     if (reportCalendar === profile.reportCalendar) return;
     if (!window.confirm(t('settings.calendarWarning'))) return;
@@ -78,6 +115,27 @@ export function SettingsScreen() {
 
       <section className="cyber-card quiet stack">
         <h2>{t('settings.profile')}</h2>
+        <div className="field">
+          <label htmlFor="st-name">{t('onboarding.name')}</label>
+          <input id="st-name" className="cyber-input" value={name} onChange={(e) => setName(e.target.value)} onBlur={saveName} autoComplete="given-name" />
+          {identityError === 'name' && <span className="error" role="alert">{t('onboarding.errors.name')}</span>}
+        </div>
+        <div className="field">
+          <label htmlFor="st-dob">{t('onboarding.dob')}</label>
+          <input id="st-dob" className="cyber-input" type="date" dir="ltr" value={dob} onChange={(e) => saveDob(e.target.value)} />
+          {identityError === 'dob' ? <span className="error" role="alert">{t('onboarding.errors.dob')}</span> : <span className="hint">{t('onboarding.dobHint')}</span>}
+        </div>
+        <NumberField label={t('onboarding.height')} unit={t('common.cm')} lang={lang} value={heightCm} onChange={saveHeight} step={1} decimals={0} error={identityError === 'height' ? t('onboarding.errors.height') : undefined} />
+        <Segmented<Sex>
+          label={t('onboarding.sex')}
+          value={profile.sex}
+          onChange={(sex) => void patch({ sex })}
+          hint={t('onboarding.sexHint')}
+          options={[
+            { value: 'M', label: t('onboarding.male') },
+            { value: 'F', label: t('onboarding.female') },
+          ]}
+        />
         <Segmented<Language>
           label={t('onboarding.language')}
           value={profile.language}

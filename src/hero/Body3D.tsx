@@ -26,7 +26,7 @@ interface Props {
   reducedMotion: boolean;
   /** False while the model is scrolled out of view or the app is hidden: no frames, no rotation. */
   active: boolean;
-  /** Called when the frame budget is missed persistently or the GL context is lost; the parent swaps in the 2D map. */
+  /** Called when the frame budget is missed persistently or the GL context is lost; the parent swaps in the muscle list. */
   onFallback: () => void;
 }
 
@@ -229,7 +229,7 @@ function FrameBudget({ budgetMs, seconds, onSustainedMiss }: { budgetMs: number;
 /**
  * The 3D hero. DPR capped, demand-driven frames (continuous only while an
  * effect animates), nothing at all while off screen, adaptive quality via
- * PerformanceMonitor (bloom dropped first), hand-over to 2D after 20 s of
+ * PerformanceMonitor (bloom dropped first), hand-over to the muscle list after 20 s of
  * sustained frame-budget misses or on a lost WebGL context.
  */
 export const Body3D = memo(function Body3D({ sex, state, selected, onSelect, reducedMotion, active, onFallback }: Props) {

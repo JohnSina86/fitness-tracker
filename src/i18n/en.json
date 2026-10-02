@@ -341,8 +341,8 @@
   },
   "hero": {
     "caption": "Glow = recent logged training (last 7 days). Not recovery or readiness.",
-    "show2d": "2D view",
     "show3d": "3D view",
+    "fallback": "The 3D model can't run on this phone right now, so the muscles are listed instead (percent = glow).",
     "front": "Front",
     "back": "Back",
     "tapHint": "Tap a muscle for the numbers behind its glow.",

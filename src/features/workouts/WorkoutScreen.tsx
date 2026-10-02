@@ -228,7 +228,12 @@ export function WorkoutScreen() {
     setPicking(false);
     void guarded(async () => {
       const entry = await workoutRepo.addEntry(db, w.id, ex.id);
-      if (ex.trackingMode !== 'cardio') await workoutRepo.addSet(db, entry.id, { setType: 'working' });
+      if (ex.trackingMode !== 'cardio') {
+        // The first set is planned like every later one: from the last session of this exercise, under the same rules.
+        const last = await workoutRepo.lastSession(db, ex.id);
+        const s = last && last.mode === ex.trackingMode ? suggestNext({ mode: ex.trackingMode, incrementKg: ex.incrementKg, repMin: ex.repMin, repMax: ex.repMax }, last.sets) : null;
+        await workoutRepo.addSet(db, entry.id, { setType: 'working', plannedReps: s?.reps ?? null, plannedLoadKg: s?.loadKg ?? null, plannedSeconds: s?.seconds ?? null });
+      }
     });
   };
 

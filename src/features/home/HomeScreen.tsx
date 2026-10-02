@@ -10,7 +10,7 @@ import { addDays } from '@/domain/calendar';
 import { isPerformedSet } from '@/domain/performed';
 import { POLICY } from '@/domain/policy';
 import { MUSCLE_KEYS, type MuscleKey } from '@/domain/types';
-import { BodyMap2D } from '@/hero/BodyMap2D';
+import { MuscleChips } from '@/hero/MuscleChips';
 import type { BodyVisualState } from '@/hero/Body3D';
 import { fmtDate, fmtNum } from '@/i18n/format';
 import { clock } from '@/platform/clock';
@@ -27,14 +27,14 @@ function webglAvailable(): boolean {
   }
 }
 
-/** Renderer initialisation or a render-time failure in the 3D view hands over to the 2D map instead of crashing Home. */
+/** Renderer initialisation or a render-time failure in the 3D view hands over to the muscle list instead of crashing Home. */
 class HeroErrorBoundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
   }
   override componentDidCatch(error: Error, info: ErrorInfo) {
-    console.warn('3D hero failed; using the 2D map', error, info.componentStack);
+    console.warn('3D hero failed; using the muscle list', error, info.componentStack);
     this.props.onError();
   }
   override render() {
@@ -90,7 +90,8 @@ export function HomeScreen() {
   const [checkins, setCheckins] = useState<Checkin[]>([]);
   const [entries, setEntries] = useState<TrainedEntry[]>([]);
   const [selected, setSelected] = useState<MuscleKey | null>(null);
-  const [mode, setMode] = useState<'3d' | '2d'>(() => (webglAvailable() ? '3d' : '2d'));
+  // 'list' is the fallback (no WebGL 2, context lost, persistent frame-budget misses): the same muscles as tappable chips.
+  const [mode, setMode] = useState<'3d' | 'list'>(() => (webglAvailable() ? '3d' : 'list'));
   const stageRef = useRef<HTMLDivElement>(null);
   // Each manual return to 3D remounts the boundary (a controlled retry after a failure).
   const [heroAttempt, setHeroAttempt] = useState(0);
@@ -138,20 +139,25 @@ export function HomeScreen() {
       <h1>{t('home.greeting', { name: profile.name })}</h1>
 
       <section className="cyber-card stack hero">
-        <div className="hero-stage" ref={stageRef}>
-          {mode === '3d' ? (
-            <HeroErrorBoundary key={heroAttempt} onError={() => setMode('2d')}>
+        {mode === '3d' ? (
+          <div className="hero-stage" ref={stageRef}>
+            <HeroErrorBoundary key={heroAttempt} onError={() => setMode('list')}>
               <Suspense fallback={<p className="muted">{t('common.loading')}</p>}>
-                <Body3D sex={profile.sex} state={visual} selected={selected} onSelect={setSelected} reducedMotion={reducedMotion} active={active} onFallback={() => setMode('2d')} />
+                <Body3D sex={profile.sex} state={visual} selected={selected} onSelect={setSelected} reducedMotion={reducedMotion} active={active} onFallback={() => setMode('list')} />
               </Suspense>
             </HeroErrorBoundary>
-          ) : (
-            <BodyMap2D sex={profile.sex} state={visual} selected={selected} onSelect={setSelected} />
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="stack" ref={stageRef}>
+            <p className="hint">{t('hero.fallback')}</p>
+            <MuscleChips state={visual} selected={selected} onSelect={setSelected} />
+          </div>
+        )}
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <span className="hint">{t('hero.caption')}</span>
-          <button type="button" className="cyber-btn ghost small" onClick={() => { if (mode === '2d') setHeroAttempt((n) => n + 1); setMode(mode === '3d' ? '2d' : '3d'); }}>{mode === '3d' ? t('hero.show2d') : t('hero.show3d')}</button>
+          {mode === 'list' && (
+            <button type="button" className="cyber-btn ghost small" onClick={() => { setHeroAttempt((n) => n + 1); setMode('3d'); }}>{t('hero.show3d')}</button>
+          )}
         </div>
 
         {selected ? (

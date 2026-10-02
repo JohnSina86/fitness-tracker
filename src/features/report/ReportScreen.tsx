@@ -126,7 +126,7 @@ function ReportCard({ report, previous, lang }: { report: StoredReport; previous
       {res.trainingScore.status === 'available' ? (
         <p><strong style={{ color: 'var(--ui-text)', fontSize: '1.5rem' }}>{pct(res.trainingScore)}</strong> / 100 · {t('report.biasUsed', { s: fmtNum(Math.round(report.inputs.rules.bias * 100), lang), c: fmtNum(Math.round((1 - report.inputs.rules.bias) * 100), lang) })}</p>
       ) : (
-        <p className="muted">{t('report.withheld')}: {res.trainingScore.reasons.map((r) => t(`report.reasons.${r.replace(/^.*:/, '')}`)).join(', ')}</p>
+        <p className="muted">{t('report.withheld')}: {[...new Set(res.trainingScore.reasons.map((r) => r.replace(/^.*:/, '')))].map((r) => t(`report.reasons.${r}`)).join(', ')}</p>
       )}
       <p className="hint">{t('report.scoreNote')}</p>
     </section>

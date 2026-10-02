@@ -238,3 +238,24 @@ Routed by `ui-ux-suite` to `ux-laws` alone: a review with no fixes requested. **
 - [x] The one Not assessed row names the evidence needed; no N/A rows.
 - [x] Score recomputed: 14 + 4×0.5 = 16 over 19 graded = 84.2% → Good, with friction.
 - [x] Blocking rule checked (Fail is in Settings/onboarding, not on check-in or logging); scope and conformance notes included.
+
+### Fix log — 2026-10-02 (ui-ux-suite stage 5, authorised by the user; built in worktree `worktree-ux-fixes` while inspection 6 ran on `main`)
+| Finding | Edit | Verified (live, 375 px, dev build of the worktree) |
+|---|---|---|
+| Law 3 Fail — profile not editable | Settings › Profile gains Name (saved on blur, blank refused), Date of birth (saved when age is 10–100, else the onboarding message), Height (saved when a whole number 100–250 cm) and Sex (segmented). Same labels, hints and error texts as onboarding (EN/FA keys reused), written through `profileRepo.update` (column-spec validation). | Fields 303×48; height 180 written; DOB 2030-01-01 refused with "Enter a valid date of birth (age 10–100)." and the stored value unchanged; blank name shows "Enter a name."; valid DOB written. |
+| Law 2 / 12 Warnings — 2D body map | **Removed** (user: "please remove the 2d option its not looking good"). `BodyMap2D.tsx` deleted, the "2D view" toggle gone. The automatic fallback (no WebGL 2, lost context, persistent frame drops, render error) now shows `MuscleChips`: the 17 muscles as 44 px chips with their glow percent, same selection and HUD line, plus a "3D view" retry button. | Fallback forced by stubbing `getContext`: 17 chips (e.g. Chest 84×44, Front delts 114×44), tapping Chest shows "Chest: 0.8 effective sets …", retry button present, no empty stage. |
+| Law 15 Warning — first set unplanned | `addExercise` reads the exercise's last session and applies `suggestNext` to the first set, exactly as "Add set" does. | Back Squat added to a new draft: set 1 placeholders 107.5 kg / 8 reps and the "↓ plan" button present. |
+| Law 19 Warning — duplicated reason | Training Score reasons de-duplicated before joining. | Ineligible October (clock pinned to 2 Nov): "Withheld: month not eligible". |
+
+`ui-styles` check for the edits: no new colours or CSS rules (chips reuse `.chip` / `.chip.primary` / `.chip.secondary`, already in the ledger: on-accent on accent, text on surface); every new `<button>` is typed; no remote assets added (searched the changed files for `http://` and `https://`: none). Rendered: yes (Chromium pane, 375×812, EN; FA labels reuse translated onboarding keys and were not re-rendered).
+
+### Re-audit of the edits (self-audit, indicative)
+| Law | Before | After | Evidence |
+|---|---|---|---|
+| 2 | Warning | Pass | 2D map removed; fallback chips ≥ 84×44; settings fields 303×48. |
+| 3 | Fail | Pass | The onboarding promise is now true: name, DOB, height, sex editable in Settings with validation. |
+| 12 | Warning | Pass | No empty stage; the fallback is a wrapped chip row inside the hero card. |
+| 15 | Warning | Pass | First set carries the suggestion. |
+| 19 | Warning | Pass | Reason printed once. The full-width "Recompute all reports" button remains (rare action in prime space) — noted, not changed. |
+
+Indicative score after fixes: 19 / 19 graded laws pass (Pareto still Not assessed). A re-audit after one's own fixes checks the edits, not the page; the earlier 84 % table stands as the independent-of-fixes baseline. Proof: `npx tsc --noEmit` clean, `npx vitest run` 206 passed. **Uninspected** by the other provider (inspection 6 covers `1a0d206`, not these edits).

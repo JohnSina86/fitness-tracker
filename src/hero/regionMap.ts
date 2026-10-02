@@ -1,7 +1,7 @@
 import type { MuscleKey, Sex } from '@/domain/types';
 
 /**
- * Region → renderable contract. The 3D body and the 2D map both consume this,
+ * Region → renderable contract. The 3D body (and its procedural fallback) consume this,
  * so a muscle key resolves to the same visual region everywhere.
  *
  * Coordinates: metres, Y up, body faces +Z, origin between the feet. A region

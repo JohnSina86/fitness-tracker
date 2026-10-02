@@ -36,7 +36,7 @@ The project folder is empty, so this is a new build. Rev 2 incorporates an exter
 | Library | Starts empty. Users add exercises as they go. |
 | Check-in | Sleep last night and nap, both in 0.5 h steps; water in 0.25 L steps; weight in 0.1 kg; stress 1–10; intake 1–10 (anchored relative to normal). |
 | Notifications | Local, "around" the user-set time (default 09:00). |
-| Hero | Stylized holographic 3D in three.js (male/female) with a 2D fallback. No Blender. |
+| Hero | Stylized holographic 3D in three.js (male/female). Fallback when 3D cannot run: the muscles as tappable chips (the user rejected the 2D silhouettes). Models built in Blender. |
 | Backup | Manual JSON export/import, with an optional password (AES-GCM). Android Auto Backup is left at its default: the user didn't block it, so the DB may also be copied to Google backup. This gets noted in the settings/about screen. |
 
 ## Stack (versions pinned at scaffold; recorded in `COMPAT.md`)
@@ -54,7 +54,7 @@ src/
              trainingScore.ts, report.ts, progression.ts, bodyState.ts, insights.ts, numberInput.ts,
              policy.ts (versioned constants)                          ← pure, unit-tested
   features/  onboarding checkin workouts exercises trends report hero settings backup
-  hero/      Body3D.tsx, BodyMap2D.tsx (fallback), regionMap.ts, presets/{male,female}.ts, hologramMaterial.ts
+  hero/      Body3D.tsx, MuscleChips.tsx (fallback), regionMap.ts, glbContract.ts, hologramMaterial.ts
   platform/  clock.ts (now + timeZone, injectable), notifications.ts, backup.ts, crypto.ts
   i18n/ en.json fa.json   theme/ tokens.css (from /ui-ux-suite)
 ```
@@ -219,7 +219,7 @@ Every suggestion shows a one-line reason and can be overridden. Cardio pre-fills
 
 **3D performance and accessibility:**
 - Capped DPR (≤1.5), `frameloop="demand"` when idle, paused when off-screen or the app is backgrounded, and adaptive quality via PerformanceMonitor.
-- Falls back automatically to the 2D front/back `BodyMap2D` (same region keys) when WebGL fails or the frame time stays above 33 ms.
+- Falls back automatically to the muscle chip list (`MuscleChips`, same keys and glow values) when WebGL 2 is missing, the context is lost or the frame budget is missed persistently.
 - No flashes above 3/s. Glitch and pulse are low-amplitude, and both are disabled by the reduced-motion setting or the OS preference.
 - `regionMap.ts` maps muscle key → renderables (L/R meshes, or a vertex-attribute region index for a future skinned GLB), with coordinate conventions documented. A validation test asserts that all 17 keys resolve.
 
@@ -236,7 +236,7 @@ Every suggestion shows a one-line reason and can be overridden. Cardio pre-fills
 4. Exercise creation (modes, revisions), workout logger with draft autosave, repeat-a-workout with progression suggestions, history.
 5. Reports: lifecycle, gating, revisions, report notification.
 6. Trends and insights.
-7. Hero: full 3D plus 2D fallback, body state.
+7. Hero: full 3D plus the chip-list fallback, body state.
 8. `/ui-ux-suite`: cyberpunk tokens (applied from step 2 onward) and a final UX audit with fixes.
 9. Release: signed APK, upgrade-in-place test.
 
@@ -254,7 +254,7 @@ Every suggestion shows a one-line reason and can be overridden. Cardio pre-fills
 | Notifications (device) | Permission denied, check-in completed before the reminder, reboot, manual clock change, 1st-of-month notice not cancelled by the check-in |
 | Offline | Fresh install in airplane mode: fonts, 3D and every screen work |
 | Persian | ۸۲٫۵ is stored as 82.5; mixed EN/FA exercise names; RTL screens; chart order; Sat-start weeks |
-| Performance (device) | Frame time on the weakest friend's phone; auto-quality and 2D fallback trigger; reduced motion disables effects |
+| Performance (device) | Frame time on the weakest friend's phone; auto-quality and the chip-list fallback trigger; reduced motion disables effects |
 | Release | Install the signed v1 with real data → install v2 over it → data intact |
 
 Commands: `npx vitest`, `npm run dev` (browser preview with a dev seed script and clock override), `npm run build && npx cap sync android && .\android\gradlew.bat -p android assembleDebug`.
