@@ -163,3 +163,6 @@ Rejected: none. Proof after fixes: `npx vitest run` → 185 passed (was 170); `n
 | I2-16 | low | Accept | The cardio note renders the report's retained weekly target and says it may differ from today's setting (EN/FA). |
 
 Rejected: none. Proof after fixes: `npx vitest run` → 189 passed; `npx tsc --noEmit -p tsconfig.json` clean. **Inspection budget exhausted (2/2); fix budget exhausted (2/2).** The round-2 edits are therefore uninspected; a third inspection needs the user's authorisation.
+
+### R23 follow-up — 2026-10-02
+The user rejected the capsule figure too ("this is not it") and asked for a prompt to generate a real asset with GPT, leveraging Blender. Codex produced `tools/build_body.py` (Blender 5.x, Vector-inspired mannequin) and the two models; both now live in `public/models/{male,female}.glb` (≈2 MB each, 25.1 k / 25.7 k triangles, 33 named meshes, Y-up, 1.75 m / 1.65 m, verified by `src/hero/glbContract.test.ts` from the GLB JSON chunk and by headless Blender renders). The hero loads the model with drei's `useGLTF`, maps mesh names to muscle keys (`src/hero/glbContract.ts`), applies the hologram materials per region and the occluding shell to `body_shell`; the capsule figure remains as the Suspense placeholder and the load-failure fallback. Uninspected (inspection budget exhausted).
