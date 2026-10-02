@@ -148,7 +148,7 @@ export function SettingsScreen() {
           onClick={() => {
             if (!window.confirm(t('settings.recomputeConfirm'))) return;
             setRecomputing(true);
-            void recomputeAllUnderCurrentRules(db, profile, clock.get().today()).then(() => { setRecomputing(false); flash(); });
+            void recomputeAllUnderCurrentRules(db, clock.get().today()).then(() => { setRecomputing(false); flash(); });
           }}
         >
           {t('settings.recomputeAll')}

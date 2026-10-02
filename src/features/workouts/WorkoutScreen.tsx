@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 import { useDb } from '@/app/db';
 import { useProfile } from '@/app/profileStore';
+import { columnSpec } from '@/db/backup/schema';
 import type { Exercise } from '@/db/repos/exercise';
 import { workoutRepo, WorkoutError, hasPerformedEntry, type SetEntry, type SetPatch, type Workout, type WorkoutEntry } from '@/db/repos/workout';
 import type { Db } from '@/db/types';
@@ -17,6 +18,14 @@ import { ExercisePicker } from './ExercisePicker';
 const RPE_VALUES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const SET_TYPES: SetType[] = ['working', 'warmup', 'drop', 'backoff'];
 const AUTOSAVE_MS = 300;
+/** Input limits come from the same column specs the store and the backup validator use. */
+const LIMIT = {
+  loadKg: columnSpec('set_entry', 'load_kg').range![1],
+  reps: columnSpec('set_entry', 'reps').range![1],
+  seconds: columnSpec('set_entry', 'seconds').range![1],
+  durationMin: columnSpec('cardio_entry', 'duration_min').range![1],
+  avgHr: columnSpec('cardio_entry', 'avg_hr').range!,
+};
 
 /**
  * Pending set edits, managed in one place: typed values are debounced per set,
@@ -25,7 +34,7 @@ const AUTOSAVE_MS = 300;
  * through `onError` instead of vanishing in a timer.
  */
 class SetAutosave {
-  private pending = new Map<string, { timer: ReturnType<typeof setTimeout>; patch: SetPatch }>();
+  private pending = new Map<string, { timer: ReturnType<typeof setTimeout> | null; patch: SetPatch }>();
   constructor(
     private db: Db,
     private onSaved: () => Promise<void>,
@@ -34,21 +43,27 @@ class SetAutosave {
 
   queue(setId: string, patch: SetPatch): void {
     const prev = this.pending.get(setId);
-    if (prev) clearTimeout(prev.timer);
+    if (prev?.timer) clearTimeout(prev.timer);
     const merged = { ...prev?.patch, ...patch };
-    this.pending.set(setId, { patch: merged, timer: setTimeout(() => void this.commit(setId).then(this.onSaved), AUTOSAVE_MS) });
+    this.pending.set(setId, { patch: merged, timer: setTimeout(() => void this.commit(setId).then(this.onSaved, () => undefined), AUTOSAVE_MS) });
   }
 
-  /** Writes one set's pending patch now (no-op if nothing is pending). */
+  /**
+   * Writes one set's pending patch now (no-op if nothing is pending). A
+   * refused or failed write keeps the patch pending (dirty, no retry timer),
+   * reports it, and rethrows so Finish cannot proceed over it.
+   */
   async commit(setId: string): Promise<void> {
     const p = this.pending.get(setId);
     if (!p) return;
-    clearTimeout(p.timer);
-    this.pending.delete(setId);
+    if (p.timer) clearTimeout(p.timer);
     try {
       await workoutRepo.updateSet(this.db, setId, p.patch);
+      if (this.pending.get(setId) === p) this.pending.delete(setId);
     } catch (e) {
+      this.pending.set(setId, { patch: p.patch, timer: null });
       this.onError(e);
+      throw e;
     }
   }
 
@@ -56,7 +71,7 @@ class SetAutosave {
   take(setId: string): SetPatch {
     const p = this.pending.get(setId);
     if (!p) return {};
-    clearTimeout(p.timer);
+    if (p.timer) clearTimeout(p.timer);
     this.pending.delete(setId);
     return p.patch;
   }
@@ -65,14 +80,23 @@ class SetAutosave {
     this.take(setId);
   }
 
+  /** Writes everything pending; throws the first failure after attempting all. */
   async flush(): Promise<void> {
-    for (const id of [...this.pending.keys()]) await this.commit(id);
+    let failure: unknown = null;
+    for (const id of [...this.pending.keys()]) {
+      try {
+        await this.commit(id);
+      } catch (e) {
+        failure ??= e;
+      }
+    }
+    if (failure) throw failure;
   }
 
   /** On unmount: write what is pending without waiting for the screen. */
   flushDetached(): void {
     for (const [id, p] of this.pending) {
-      clearTimeout(p.timer);
+      if (p.timer) clearTimeout(p.timer);
       void workoutRepo.updateSet(this.db, id, p.patch).catch(() => undefined);
     }
     this.pending.clear();
@@ -154,7 +178,12 @@ export function WorkoutScreen() {
   const complete = async () => {
     setError(null);
     try {
-      await save.flush(); // typed values first, then validate the stored workout
+      await save.flush(); // typed values first; a refused value keeps the workout open
+    } catch {
+      await refresh(); // the error line is already set by the autosave
+      return;
+    }
+    try {
       await workoutRepo.complete(db, w.id);
       navigate('/workouts', { replace: true, state: { finished: true } });
     } catch (e) {
@@ -303,11 +332,11 @@ function SetRow({ index, set, mode, benchmark, lang, autosave, run }: { index: n
         {SET_TYPES.map((st) => <option key={st} value={st}>{t(`workout.setTypes.${st}`)}</option>)}
       </select>
       {isHold ? (
-        <NumInput value={set.seconds} planned={set.plannedSeconds} lang={lang} label={t('common.sec')} integer onChange={(v) => save({ seconds: v })} />
+        <NumInput value={set.seconds} planned={set.plannedSeconds} lang={lang} label={t('common.sec')} integer max={LIMIT.seconds} onChange={(v) => save({ seconds: v })} />
       ) : (
-        <NumInput value={set.loadKg} planned={set.plannedLoadKg} lang={lang} label={t('common.kg')} onChange={(v) => save({ loadKg: v })} />
+        <NumInput value={set.loadKg} planned={set.plannedLoadKg} lang={lang} label={t('common.kg')} max={LIMIT.loadKg} onChange={(v) => save({ loadKg: v })} />
       )}
-      {!isHold && <NumInput value={set.reps} planned={set.plannedReps} lang={lang} label={t('workout.reps')} integer onChange={(v) => save({ reps: v })} />}
+      {!isHold && <NumInput value={set.reps} planned={set.plannedReps} lang={lang} label={t('workout.reps')} integer max={LIMIT.reps} onChange={(v) => save({ reps: v })} />}
       <select className="cyber-input compact" value={set.rpe ?? ''} aria-label="RPE" onChange={(e) => save({ rpe: e.target.value === '' ? null : Number(e.target.value) })}>
         <option value="">–</option>
         {RPE_VALUES.map((r) => <option key={r} value={r}>{lang === 'fa' ? toPersianDigits(r) : r}</option>)}
@@ -331,7 +360,7 @@ function SetRow({ index, set, mode, benchmark, lang, autosave, run }: { index: n
  * where an integer is required) is marked invalid and never sent, so the
  * field cannot show as recorded what was not saved.
  */
-function NumInput({ value, planned, lang, label, integer, onChange }: { value: number | null; planned: number | null; lang: Language; label: string; integer?: boolean; onChange: (v: number | null) => void }) {
+function NumInput({ value, planned, lang, label, integer, min = 0, max = Infinity, onChange }: { value: number | null; planned: number | null; lang: Language; label: string; integer?: boolean; min?: number; max?: number; onChange: (v: number | null) => void }) {
   const { t } = useTranslation();
   const fmt = (v: number | null) => (v === null ? '' : lang === 'fa' ? toPersianDigits(v) : String(v));
   const [text, setText] = useState(fmt(value));
@@ -359,7 +388,7 @@ function NumInput({ value, planned, lang, label, integer, onChange }: { value: n
           return;
         }
         const n = parseLocalizedNumber(e.target.value);
-        const ok = n !== null && n >= 0 && (!integer || Number.isInteger(n));
+        const ok = n !== null && n >= min && n <= max && (!integer || Number.isInteger(n));
         setInvalid(!ok);
         if (ok) onChange(n);
       }}
@@ -377,13 +406,15 @@ function CardioEditor({ entry, workoutDate, dob, lang, run }: { entry: WorkoutEn
     <div className="sets">
       <div className="set-head"><span>{t('workout.duration')} ({t('common.min')})</span><span>{t('workout.avgHr')} ({t('common.bpm')})</span></div>
       <div className="set-row cardio">
-        <NumInput value={c?.durationMin ?? null} planned={c?.plannedDurationMin ?? null} lang={lang} label={t('workout.duration')} onChange={(v) => void run(() => workoutRepo.setCardio(db, entry.id, { durationMin: v }).then(() => undefined))} />
+        <NumInput value={c?.durationMin ?? null} planned={c?.plannedDurationMin ?? null} lang={lang} label={t('workout.duration')} max={LIMIT.durationMin} onChange={(v) => void run(() => workoutRepo.setCardio(db, entry.id, { durationMin: v }).then(() => undefined))} />
         <NumInput
           value={c?.avgHr ?? null}
           planned={null}
           lang={lang}
           label={t('workout.avgHr')}
           integer
+          min={LIMIT.avgHr[0]}
+          max={LIMIT.avgHr[1]}
           onChange={(v) => void run(() => workoutRepo.setCardio(db, entry.id, { avgHr: v, hrFlag: v !== null && v > hrMax }).then(() => undefined))}
         />
       </div>

@@ -23,7 +23,7 @@ export function ReportScreen() {
   const [reports, setReports] = useState<StoredReport[] | null>(null);
 
   useEffect(() => {
-    void ensureReports(db, profile, clock.get().today()).then(setReports);
+    void ensureReports(db, clock.get().today()).then(setReports);
   }, [db, profile]);
 
   const today = clock.get().today();
@@ -120,7 +120,7 @@ function ReportCard({ report, previous, lang }: { report: StoredReport; previous
       {res.cardio.sessions.some((s) => s.flagged) && (
         <p className="hint" role="status">{t('report.hrFlagged', { n: fmtNum(res.cardio.sessions.filter((s) => s.flagged).length, lang) })}</p>
       )}
-      <p className="hint">{t('report.cardioNote')}</p>
+      <p className="hint">{t('report.cardioNote', { target: fmtNum(report.inputs.rules.cardioTargetWeekly, lang) })}</p>
 
       <h3>{t('report.trainingScore')}</h3>
       {res.trainingScore.status === 'available' ? (

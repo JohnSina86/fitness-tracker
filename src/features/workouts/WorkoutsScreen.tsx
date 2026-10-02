@@ -16,6 +16,8 @@ export function WorkoutsScreen() {
   const lang = profile.language;
   const [draft, setDraft] = useState<Workout | null>(null);
   const [history, setHistory] = useState<WorkoutSummary[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const PAGE = 50;
   const location = useLocation();
   const [finished, setFinished] = useState<boolean>(() => Boolean((location.state as { finished?: boolean } | null)?.finished));
   useEffect(() => {
@@ -26,10 +28,19 @@ export function WorkoutsScreen() {
   }, [finished]);
 
   const refresh = useCallback(async () => {
-    const [d, h] = await Promise.all([workoutRepo.getDraft(db), workoutRepo.listCompleted(db, { limit: 50 })]);
+    const [d, h] = await Promise.all([workoutRepo.getDraft(db), workoutRepo.listCompleted(db, { limit: PAGE })]);
     setDraft(d);
     setHistory(h);
+    setHasMore(h.length === PAGE);
   }, [db]);
+
+  const loadMore = async () => {
+    const last = history[history.length - 1];
+    if (!last) return;
+    const next = await workoutRepo.listCompleted(db, { limit: PAGE, before: { localDate: last.localDate, startedAt: last.startedAt } });
+    setHistory((h) => [...h, ...next]);
+    setHasMore(next.length === PAGE);
+  };
 
   useEffect(() => {
     void refresh();
@@ -87,6 +98,7 @@ export function WorkoutsScreen() {
           </li>
         ))}
       </ul>
+      {hasMore && <button type="button" className="cyber-btn ghost" onClick={() => void loadMore()}>{t('workout.loadMore')}</button>}
     </div>
   );
 }

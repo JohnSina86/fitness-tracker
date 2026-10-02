@@ -118,6 +118,8 @@
     "share": "Share",
     "savedTo": "Saved to Documents/FitnessTracker/{{name}}",
     "downloaded": "Downloaded {{name}}",
+    "savedToCache": "Saved to the app cache only ({{name}}): this phone did not allow writing to Documents. Tap Share now to keep it.",
+    "safetySaved": "A copy of the previous data was saved first as {{name}} ({{where}}); import it to undo.",
     "import": "Import from file…",
     "importPassword": "File password",
     "decrypt": "Unlock",
@@ -129,7 +131,8 @@
       "file_too_large": "The file is too large.",
       "not_json": "The file is not a backup (not JSON).",
       "wrong_password": "Wrong password.",
-      "decrypt_failed": "The file could not be decrypted."
+      "decrypt_failed": "The file could not be decrypted.",
+      "file_size_unknown": "The file size could not be determined; the file was not read."
     },
     "tables": {
       "profile": "Profile", "resting_hr": "Resting HR entries", "checkin": "Check-ins", "exercise": "Exercises",
@@ -189,6 +192,7 @@
       "duplicate_name": "An exercise with this name already exists.",
       "needs_primary_muscle": "Pick at least one primary muscle.",
       "benchmark_requires_barbell": "Benchmark lifts must be barbell weight × reps.",
+      "invalid_value": "Increment and rep range must be between 0 and 1000.",
       "type_mode_mismatch": "Cardio exercises use the cardio tracking mode.",
       "bad_rep_range": "Rep range max must be at least the min.",
       "unknown_muscle": "Unknown muscle.",
@@ -246,6 +250,7 @@
     "confirmDiscard": "Discard this workout?",
     "confirmDelete": "Delete this workout? Reports that used it will be recomputed.",
     "errors": { "nothing_performed": "Nothing performed yet.", "not_draft": "Already finished.", "not_found": "Not found.", "draft_exists": "A workout is already in progress.", "invalid_value": "That value cannot be stored (whole numbers for reps and seconds, nothing negative, RPE in 0.5 steps)." },
+    "loadMore": "Show older workouts",
     "excludeFromEstimates": "Exclude this set from 1RM estimates",
     "excludeShort": "est ✓",
     "excludedShort": "est ✕",
@@ -274,7 +279,7 @@
     "cardio": "Cardio load",
     "weeklyTrimp": "mean {{n}} TRIMP/week",
     "sessionsWithHr": "{{hr}} of {{total}} sessions had heart rate",
-    "cardioNote": "Load (Banister TRIMP from duration and heart rate), not aerobic capacity. 100 = the weekly target in Settings.",
+    "cardioNote": "Load (Banister TRIMP from duration and heart rate), not aerobic capacity. 100 = {{target}} TRIMP per week, the target this report was computed with (not necessarily today's setting).",
     "hrFlagged": "{{n}} session(s) had an average HR above your estimated max; the raw value is kept and the load calculation capped it.",
     "trainingScore": "Training Score",
     "biasUsed": "{{s}}% strength / {{c}}% cardio load",

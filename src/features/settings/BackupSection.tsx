@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router';
 import { useDb } from '@/app/db';
 import { useProfileStore } from '@/app/profileStore';
 import { fmtNum } from '@/i18n/format';
-import { exportBackup, inspectBackup, performImport, pickBackupFile, shareBackup, type ExportResult, type Inspection } from '@/platform/backup';
+import { exportBackup, inspectBackup, performImport, pickBackupFile, shareBackup, type ExportResult, type ImportResult, type Inspection } from '@/platform/backup';
 import { reconcileNotifications } from '@/platform/notifications';
 
 /**
@@ -27,6 +27,7 @@ export function BackupSection() {
   const [picked, setPicked] = useState<{ name: string; text: string } | null>(null);
   const [inspection, setInspection] = useState<Inspection | null>(null);
   const [importPassword, setImportPassword] = useState('');
+  const [imported, setImported] = useState<ImportResult | null>(null);
 
   const doExport = async () => {
     setBusy('export');
@@ -52,7 +53,7 @@ export function BackupSection() {
       setPicked(f);
       setInspection(await inspectBackup(f.text, null));
     } catch (e) {
-      setError(e instanceof Error && e.message === 'file_too_large' ? t('backup.errors.file_too_large') : String(e));
+      setError(e instanceof Error && (e.message === 'file_too_large' || e.message === 'file_size_unknown') ? t(`backup.errors.${e.message}`) : String(e));
     }
   };
 
@@ -71,13 +72,14 @@ export function BackupSection() {
     setBusy('import');
     setError(null);
     try {
-      await performImport(db, inspection.validation);
+      const result = await performImport(db, inspection.validation);
       await load(db);
       const p = useProfileStore.getState().profile;
       if (p) await reconcileNotifications(db, p);
       setPicked(null);
       setInspection(null);
-      navigate('/', { replace: true });
+      // Stay here: the user must see where the pre-import copy went before moving on.
+      setImported(result);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -104,7 +106,9 @@ export function BackupSection() {
         )}
       </div>
       {exported && (
-        <p className="hint" role="status">{exported.uri ? t('backup.savedTo', { name: exported.fileName }) : t('backup.downloaded', { name: exported.fileName })}</p>
+        <p className="hint" role="status">
+          {exported.saved === null ? t('backup.downloaded', { name: exported.fileName }) : exported.saved.location === 'documents' ? t('backup.savedTo', { name: exported.fileName }) : t('backup.savedToCache', { name: exported.fileName })}
+        </p>
       )}
 
       <hr />
@@ -141,6 +145,13 @@ export function BackupSection() {
             <button type="button" className="cyber-btn" disabled={busy !== null} onClick={() => void doImport()}>{t('backup.confirmReplace')}</button>
             <button type="button" className="cyber-btn ghost" onClick={() => { setInspection(null); setPicked(null); }}>{t('common.cancel')}</button>
           </div>
+        </div>
+      )}
+
+      {imported && (
+        <div className="cyber-card stack" role="status">
+          <p>{t('backup.safetySaved', { name: imported.safety.fileName, where: imported.safety.saved?.location === 'documents' ? 'Documents/FitnessTracker' : imported.safety.saved?.location === 'cache' ? t('backup.title') : '—' })}</p>
+          <button type="button" className="cyber-btn" onClick={() => navigate('/', { replace: true })}>{t('common.done')}</button>
         </div>
       )}
 

@@ -1,7 +1,7 @@
 import { OrbitControls, PerformanceMonitor } from '@react-three/drei';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Bloom, EffectComposer } from '@react-three/postprocessing';
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { MuscleKey, Sex } from '@/domain/types';
 import { makeHologramMaterial } from './hologramMaterial';
@@ -110,10 +110,39 @@ function Body({ sex, state, selected, onSelect, reducedMotion, active }: Omit<Pr
 }
 
 /**
+ * Sustained frame-budget monitor: the mean frame time over each rendered
+ * second, counted only across consecutive frames (gaps longer than 250 ms are
+ * idle time under the demand loop, not slowness). `seconds` consecutive
+ * seconds over `budgetMs` call `onSustainedMiss` once; a single good second
+ * resets the count. drei's PerformanceMonitor is kept for quality only: its
+ * `flipflops` counter increments on good batches too, so its `onFallback` is
+ * not evidence of poor performance.
+ */
+function FrameBudget({ budgetMs, seconds, onSustainedMiss }: { budgetMs: number; seconds: number; onSustainedMiss: () => void }) {
+  const acc = useRef({ time: 0, frames: 0, badSeconds: 0, fired: false });
+  useFrame((_, dt) => {
+    const a = acc.current;
+    if (a.fired || dt > 0.25) return;
+    a.time += dt;
+    a.frames += 1;
+    if (a.time < 1) return;
+    const meanMs = (a.time / a.frames) * 1000;
+    a.badSeconds = meanMs > budgetMs ? a.badSeconds + 1 : 0;
+    a.time = 0;
+    a.frames = 0;
+    if (a.badSeconds >= seconds) {
+      a.fired = true;
+      onSustainedMiss();
+    }
+  });
+  return null;
+}
+
+/**
  * The 3D hero. DPR capped, demand-driven frames (continuous only while an
  * effect animates), nothing at all while off screen, adaptive quality via
- * PerformanceMonitor (bloom dropped first). The monitor's `onFallback` fires
- * once and then stops sampling, so the first call is the hand-over to 2D.
+ * PerformanceMonitor (bloom dropped first), hand-over to 2D after 20 s of
+ * sustained frame-budget misses or on a lost WebGL context.
  */
 export const Body3D = memo(function Body3D({ sex, state, selected, onSelect, reducedMotion, active, onFallback }: Props) {
   const [quality, setQuality] = useState<'high' | 'low'>('high');
@@ -125,12 +154,18 @@ export const Body3D = memo(function Body3D({ sex, state, selected, onSelect, red
       frameloop={!active ? 'never' : animate ? 'always' : 'demand'}
       camera={{ position: [0, 0.15, 2.6], fov: 35 }}
       gl={{ antialias: quality === 'high', alpha: true, powerPreference: 'low-power' }}
-      onCreated={({ gl }) => gl.setClearColor(0x000000, 0)}
+      onCreated={({ gl }) => {
+        gl.setClearColor(0x000000, 0);
+        gl.domElement.addEventListener('webglcontextlost', (e) => {
+          e.preventDefault();
+          onFallback();
+        });
+      }}
       onPointerMissed={() => onSelect(null)}
       style={{ touchAction: 'pan-y' }}
     >
-      {/* flipflops=7: eight consecutive sub-30 fps decisions (~20 s of sustained misses), so a busy phone at app start does not lose the 3D view; the toggle brings it back anyway. */}
-      <PerformanceMonitor bounds={() => [30, 60]} flipflops={7} onDecline={() => setQuality('low')} onIncline={() => setQuality('high')} onFallback={onFallback} />
+      <PerformanceMonitor bounds={() => [30, 60]} onDecline={() => setQuality('low')} onIncline={() => setQuality('high')} />
+      <FrameBudget budgetMs={33} seconds={20} onSustainedMiss={onFallback} />
       <ambientLight intensity={0.2} />
       <Body sex={sex} state={state} selected={selected} onSelect={onSelect} reducedMotion={reducedMotion} active={active} />
       <OrbitControls enablePan={false} enableZoom={false} minPolarAngle={Math.PI / 2.6} maxPolarAngle={Math.PI / 1.7} autoRotate={active && !reducedMotion} autoRotateSpeed={0.6} makeDefault />

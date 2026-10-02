@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useDb } from '@/app/db';
@@ -17,12 +17,28 @@ import { clock } from '@/platform/clock';
 
 const Body3D = lazy(() => import('@/hero/Body3D').then((m) => ({ default: m.Body3D })));
 
+/** three r163+ renders with WebGL 2 only, so WebGL 1 counts as unavailable. */
 function webglAvailable(): boolean {
   try {
     const c = document.createElement('canvas');
-    return !!(c.getContext('webgl2') ?? c.getContext('webgl'));
+    return !!c.getContext('webgl2');
   } catch {
     return false;
+  }
+}
+
+/** Renderer initialisation or a render-time failure in the 3D view hands over to the 2D map instead of crashing Home. */
+class HeroErrorBoundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override componentDidCatch(error: Error, info: ErrorInfo) {
+    console.warn('3D hero failed; using the 2D map', error, info.componentStack);
+    this.props.onError();
+  }
+  override render() {
+    return this.state.failed ? null : this.props.children;
   }
 }
 
@@ -76,6 +92,8 @@ export function HomeScreen() {
   const [selected, setSelected] = useState<MuscleKey | null>(null);
   const [mode, setMode] = useState<'3d' | '2d'>(() => (webglAvailable() ? '3d' : '2d'));
   const stageRef = useRef<HTMLDivElement>(null);
+  // Each manual return to 3D remounts the boundary (a controlled retry after a failure).
+  const [heroAttempt, setHeroAttempt] = useState(0);
   const active = useOnScreen(stageRef);
   const osReducedMotion = usePrefersReducedMotion();
   const reducedMotion = profile.reducedMotion || osReducedMotion;
@@ -122,16 +140,18 @@ export function HomeScreen() {
       <section className="cyber-card stack hero">
         <div className="hero-stage" ref={stageRef}>
           {mode === '3d' ? (
-            <Suspense fallback={<p className="muted">{t('common.loading')}</p>}>
-              <Body3D sex={profile.sex} state={visual} selected={selected} onSelect={setSelected} reducedMotion={reducedMotion} active={active} onFallback={() => setMode('2d')} />
-            </Suspense>
+            <HeroErrorBoundary key={heroAttempt} onError={() => setMode('2d')}>
+              <Suspense fallback={<p className="muted">{t('common.loading')}</p>}>
+                <Body3D sex={profile.sex} state={visual} selected={selected} onSelect={setSelected} reducedMotion={reducedMotion} active={active} onFallback={() => setMode('2d')} />
+              </Suspense>
+            </HeroErrorBoundary>
           ) : (
             <BodyMap2D sex={profile.sex} state={visual} selected={selected} onSelect={setSelected} />
           )}
         </div>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <span className="hint">{t('hero.caption')}</span>
-          <button type="button" className="cyber-btn ghost small" onClick={() => setMode(mode === '3d' ? '2d' : '3d')}>{mode === '3d' ? t('hero.show2d') : t('hero.show3d')}</button>
+          <button type="button" className="cyber-btn ghost small" onClick={() => { if (mode === '2d') setHeroAttempt((n) => n + 1); setMode(mode === '3d' ? '2d' : '3d'); }}>{mode === '3d' ? t('hero.show2d') : t('hero.show3d')}</button>
         </div>
 
         {selected ? (

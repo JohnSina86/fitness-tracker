@@ -26,6 +26,8 @@ describe('exerciseRepo', () => {
     await expect(exerciseRepo.create(db, { ...base, name: 'Leg press', equipment: 'machine', benchmark: 'squat' })).rejects.toMatchObject({ code: 'benchmark_requires_barbell' });
     await expect(exerciseRepo.create(db, { ...base, name: 'X', type: 'cardio' })).rejects.toMatchObject({ code: 'type_mode_mismatch' });
     await expect(exerciseRepo.create(db, { ...base, name: 'X', repMin: 10, repMax: 8 })).rejects.toMatchObject({ code: 'bad_rep_range' });
+    await expect(exerciseRepo.create(db, { ...base, name: 'X', repMax: 1001 })).rejects.toMatchObject({ code: 'invalid_value' }); // backup limit (I2-06)
+    await expect(exerciseRepo.create(db, { ...base, name: 'X', incrementKg: 1000.5 })).rejects.toMatchObject({ code: 'invalid_value' });
     await expect(exerciseRepo.create(db, { ...base, name: 'back  squat' })).rejects.toBeInstanceOf(ExerciseError); // duplicate (normalized)
   });
 
@@ -163,6 +165,16 @@ describe('workoutRepo', () => {
     const list = await workoutRepo.listCompleted(db);
     expect(list.map((w) => w.localDate)).toEqual(['2026-10-03', '2026-10-01']);
     expect(list[0]).toMatchObject({ entryCount: 1, performedSets: 1, exerciseNames: ['Back Squat'] });
+    // Cursor paging, stable with two workouts on the same day (I2-12).
+    const w2 = await workoutRepo.createDraft(db, { localDate: '2026-10-03', tzName: 'UTC', startedAt: '2026-10-03T06:00:00.000Z' });
+    const e2 = await workoutRepo.addEntry(db, w2.id, squatId);
+    await workoutRepo.addSet(db, e2.id, { reps: 5, loadKg: 100 });
+    await workoutRepo.complete(db, w2.id);
+    const page1 = await workoutRepo.listCompleted(db, { limit: 2 });
+    expect(page1).toHaveLength(2);
+    const page2 = await workoutRepo.listCompleted(db, { limit: 2, before: { localDate: page1[1]!.localDate, startedAt: page1[1]!.startedAt } });
+    expect(page2.map((w) => w.id)).toEqual([list[1]!.id]);
+    expect(new Set([...page1, ...page2].map((w) => w.id)).size).toBe(3);
   });
 
   it('repeat plans from the latest session, not the chosen one (R09)', async () => {

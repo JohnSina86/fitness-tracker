@@ -28,6 +28,7 @@ export function validateBackup(input: unknown): Validation {
   if (typeof env.schemaVersion !== 'number' || env.schemaVersion > MIGRATIONS.length) {
     return { ok: false, errors: [`Backup schema ${String(env.schemaVersion)} is newer than this app (${MIGRATIONS.length})`] };
   }
+  if (typeof env.exportedAt !== 'string' || !env.exportedAt) return { ok: false, errors: ['Missing exportedAt'] };
   if (!env.data || typeof env.data !== 'object') return { ok: false, errors: ['Missing data'] };
 
   const data = env.data as Record<string, unknown>;
@@ -83,12 +84,53 @@ export function validateBackup(input: unknown): Validation {
 }
 
 /**
+ * Exercise semantics the app's writers enforce (`exerciseRepo.validate`), so a
+ * file cannot smuggle in what the UI refuses: cardio type ⇔ cardio mode, a
+ * benchmark only on a barbell weighted lift, a primary muscle on resistance
+ * work, rep_min ≤ rep_max, at least one revision per exercise, and the latest
+ * revision agreeing with the exercise row (history is read through revisions).
+ */
+function exerciseChecks(data: Record<string, Row[]>, err: (m: string) => void) {
+  const semantic = (label: string, r: Row, hasPrimary: boolean) => {
+    if ((r.type === 'cardio') !== (r.tracking_mode === 'cardio')) err(`${label} type/tracking mode mismatch`);
+    if (r.benchmark !== null && r.benchmark !== undefined && !(r.equipment === 'barbell' && r.tracking_mode === 'weighted')) err(`${label} benchmark requires a barbell weighted lift`);
+    if (r.type === 'resistance' && !hasPrimary) err(`${label} needs a primary muscle`);
+  };
+  const primaryByExercise = new Set<string>();
+  for (const m of data.exercise_muscle ?? []) if (m.role === 'primary') primaryByExercise.add(String(m.exercise_id));
+  const revisions = new Map<string, Row[]>();
+  (data.exercise_revision ?? []).forEach((r, i) => {
+    let hasPrimary = false;
+    try {
+      hasPrimary = (JSON.parse(String(r.muscles_json)) as Array<[string, string]>).some((m) => m[1] === 'primary');
+    } catch {
+      /* already reported by the column check */
+    }
+    semantic(`exercise_revision[${i}]`, r, hasPrimary);
+    const list = revisions.get(String(r.exercise_id)) ?? [];
+    list.push(r);
+    revisions.set(String(r.exercise_id), list);
+  });
+  (data.exercise ?? []).forEach((e, i) => {
+    semantic(`exercise[${i}]`, e, primaryByExercise.has(String(e.id)));
+    if (Number(e.rep_min) > Number(e.rep_max)) err(`exercise[${i}] rep_min exceeds rep_max`);
+    const revs = revisions.get(String(e.id));
+    if (!revs?.length) return err(`exercise[${i}] (${String(e.id)}) has no revision`);
+    const latest = revs.reduce((a, b) => (Number(b.revision) > Number(a.revision) ? b : a));
+    for (const col of ['type', 'tracking_mode', 'equipment', 'benchmark'] as const) {
+      if ((latest[col] ?? null) !== (e[col] ?? null)) err(`exercise[${i}] latest revision ${col} does not match the exercise`);
+    }
+  });
+}
+
+/**
  * Rules the schema cannot express, applied with the same predicate the app
  * uses: an entry's revision decides its tracking mode; set rows belong only to
  * non-cardio entries and cardio rows only to cardio entries; a completed
  * workout must contain at least one performed entry.
  */
 function crossRowChecks(data: Record<string, Row[]>, err: (m: string) => void) {
+  exerciseChecks(data, err);
   const modeByRevision = new Map<string, TrackingMode>();
   for (const r of data.exercise_revision ?? []) modeByRevision.set(String(r.id), r.tracking_mode as TrackingMode);
   const modeByEntry = new Map<string, TrackingMode>();

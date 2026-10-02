@@ -8,7 +8,7 @@ import { checkinRepo, type Checkin } from '@/db/repos/checkin';
 import type { StoredReport } from '@/db/repos/report';
 import { workoutRepo } from '@/db/repos/workout';
 import { addDays, isLocalDate } from '@/domain/calendar';
-import { bestOneRm } from '@/domain/e1rm';
+import { bestOneRm, isBetterEstimate, type OneRmEstimate } from '@/domain/e1rm';
 import { computeInsights, rollingMeanByDate, type Insight } from '@/domain/insights';
 import { isPerformedSet } from '@/domain/performed';
 import { BENCHMARKS, type Benchmark, type Calendar, type Language, type LocalDate } from '@/domain/types';
@@ -51,9 +51,10 @@ export function TrendsScreen() {
     setStale(true);
     void (async () => {
       // Reports come through the lifecycle (missing ones computed, stale or edited ones recomputed), never raw from the table.
-      const [cs, ws, rs] = await Promise.all([checkinRepo.range(db, start, end), workoutRepo.listBetween(db, start, end), ensureReports(db, profile, today)]);
+      const [cs, ws, rs] = await Promise.all([checkinRepo.range(db, start, end), workoutRepo.listBetween(db, start, end), ensureReports(db, today)]);
       if (!alive) return;
-      const byDate = new Map<LocalDate, { date: LocalDate } & Partial<Record<Benchmark, number>>>();
+      // Per day and benchmark, the same ranking as the monthly report (tested beats estimated, then higher).
+      const byDate = new Map<LocalDate, Partial<Record<Benchmark, OneRmEstimate>>>();
       for (const w of ws) {
         if (w.status !== 'completed') continue;
         for (const e of w.entries) {
@@ -64,13 +65,14 @@ export function TrendsScreen() {
               .map((s) => ({ loadKg: s.loadKg!, reps: s.reps!, rpe: s.rpe! })),
           );
           if (!best) continue;
-          const row = byDate.get(w.localDate) ?? { date: w.localDate };
-          row[e.exercise.benchmark] = Math.max(row[e.exercise.benchmark] ?? 0, best.value);
+          const row = byDate.get(w.localDate) ?? {};
+          const cur = row[e.exercise.benchmark] ?? null;
+          if (isBetterEstimate(best, cur)) row[e.exercise.benchmark] = { value: best.value, kind: best.kind };
           byDate.set(w.localDate, row);
         }
       }
       setCheckins(cs);
-      setLifts([...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1)));
+      setLifts([...byDate.entries()].map(([date, row]) => ({ date, ...Object.fromEntries(Object.entries(row).map(([b, e]) => [b, e!.value])) }) as { date: LocalDate } & Partial<Record<Benchmark, number>>).sort((a, b) => (a.date < b.date ? -1 : 1)));
       setReports(rs.filter((r) => r.state !== 'stale').reverse());
       setStale(false);
     })();

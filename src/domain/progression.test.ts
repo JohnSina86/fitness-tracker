@@ -44,8 +44,10 @@ describe('suggestNext — weighted', () => {
     expect(suggestNext(bar, sets(3, 10, 100, null))).toMatchObject({ rule: 'add_rep' });
     expect(suggestNext(bar, sets(3, 12, 100, null))).toMatchObject({ rule: 'top_of_range_increase' });
   });
-  it('snaps an off-grid load to the increment first', () => {
-    expect(suggestNext(bar, sets(3, 10, 101, 6))).toMatchObject({ loadKg: 102.5 });
+  it('snaps an off-grid load to the increment only when the load changes (I2-11)', () => {
+    expect(suggestNext(bar, sets(3, 10, 101, 6))).toMatchObject({ loadKg: 102.5, rule: 'easy_increase' });
+    expect(suggestNext(bar, sets(3, 10, 101.5, 9.5))).toEqual({ loadKg: 101.5, reps: 10, rule: 'hard_repeat' });
+    expect(suggestNext(bar, sets(3, 10, 101.5, 8))).toEqual({ loadKg: 101.5, reps: 11, rule: 'add_rep' });
   });
   it('returns null without usable sets', () => {
     expect(suggestNext(bar, [])).toBeNull();

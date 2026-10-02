@@ -136,3 +136,30 @@ Rejected: none. Next: round 5 (last allowed) with `--resume`.
 | R23 | user | Accept (user-reported, 2026-10-02: "the 3D assets look alien") | Screenshot confirmed detached translucent ellipsoids with no silhouette. The frame is now a connected figure of capsules (head, neck, torso, pelvis, shoulders, arms, hands, thighs, shins, feet) drawn as a depth-writing dark shell under a faint wireframe, so far-side regions are occluded and the body has a silhouette; untrained regions are faint outlines (shader rim 0.22 → glow 1.0). 2D map unchanged (it projects the same parts). To be confirmed by the user against the new screenshot. |
 
 Rejected: none. Proof after fixes: `npx vitest run` → 185 passed (was 170); `npx tsc --noEmit -p tsconfig.json` clean. Next: Inspection 2 (fresh session, same base `e7edf76`), the last in the inspection budget.
+
+## Inspection 2 (last in budget) — 2026-10-02 (fresh Codex session, builder = Claude)
+- Runner result: `scratchpad/claudex/inspect-2/claudex-7k3fx2sb/result.json`. Fresh session `01a0fa8e-7896-7b12-93a8-ec757c3d0809`, CLI 0.154.0, model: CLI default, 543 s.
+- Base `e7edf76`; inspected snapshot `ff74c40` (plan SHA256 verified, 59 manifest hashes matched).
+- Verdict: **REVISE** — 16 findings (2 high, 12 medium, 2 low). Inspector limitations as in inspection 1 (static only; device, visual, Persian interaction, 200 % zoom unverified).
+
+### Dispositions (host) — fix round 2 of 2
+| ID | Sev | Disposition | Action |
+|---|---|---|---|
+| I2-01 | high | Accept | `usableRules`: retained rules are trusted only when complete and in range (bias 0–1, cardio target ≥ 1, all four strength targets positive); otherwise today's rules replace them. Test. |
+| I2-02 | high | Accept | Reports are returned only for the (series, closed period) inventory and never while `stale`; `recomputeAllUnderCurrentRules` iterates the inventory, not stored rows. A hand-edited mid-month or foreign-key report is stored but never rendered. Test. |
+| I2-03 | medium | Accept | `ensureReports(db, today)` reads the profile inside the lock; `dataGeneration` (bumped by import) invalidates a cached in-flight promise. Callers updated. Test. |
+| I2-04 | medium | Accept | `SetAutosave.commit` keeps a failed patch pending and rethrows; `flush` throws the first failure; Finish aborts on it. `NumInput` enforces the column ranges (load/reps 10 000, seconds 100 000, HR 30–250). |
+| I2-05 | medium | Accept | `exerciseChecks` at import: cardio type ⇔ cardio mode, benchmark only on barbell weighted, primary muscle on resistance, rep_min ≤ rep_max, ≥ 1 revision per exercise, latest revision matching the exercise. Tests. |
+| I2-06 | medium | Accept | `exerciseRepo.validate` checks increment/rep range against the backup column specs (`invalid_value`); form fields capped at 1000. Test. |
+| I2-07 | medium | Accept | `saveUserText`: request the Filesystem public-storage permission, write to Documents when granted, else to the cache with a "tap Share now" notice (EN/FA). |
+| I2-08 | medium | Accept | Picker runs with `readData: false`; size checked from metadata before any read (unknown size refused), then `Filesystem.readFile` on the content URI; length re-checked after reading. |
+| I2-09 | medium | Accept | The pre-import copy is saved as an ordinary user-visible export (`fitness-tracker-pre-import-*.json`, Documents or cache) and the screen says where it went before leaving; Import can pick it to undo. |
+| I2-10 | medium | Accept | Trends aggregates per day with `isBetterEstimate` (kind retained), same as the monthly report. |
+| I2-11 | medium | Accept | `suggestNext` keeps the actual previous load for repeat / rep-only rules; snapping applies only to load changes. Test. |
+| I2-12 | medium | Accept | `listCompleted` takes a (local_date, started_at) cursor; History has "Show older workouts". Test with two workouts on one day. |
+| I2-13 | medium | Accept | Confirmed in drei: `flipped` increments on good batches too (this is why the preview fell back on an idle machine). Replaced by `FrameBudget`: mean frame time per rendered second, 20 consecutive seconds over 33 ms → 2D, reset by any good second, idle gaps ignored. PerformanceMonitor kept for quality only. |
+| I2-14 | medium | Accept | Probe `webgl2` only (three r186 requires it); `HeroErrorBoundary` and a `webglcontextlost` listener hand over to 2D; the toggle remounts the boundary as a controlled retry. |
+| I2-15 | low | Accept | `exportedAt` is required by validation. Test. |
+| I2-16 | low | Accept | The cardio note renders the report's retained weekly target and says it may differ from today's setting (EN/FA). |
+
+Rejected: none. Proof after fixes: `npx vitest run` → 189 passed; `npx tsc --noEmit -p tsconfig.json` clean. **Inspection budget exhausted (2/2); fix budget exhausted (2/2).** The round-2 edits are therefore uninspected; a third inspection needs the user's authorisation.

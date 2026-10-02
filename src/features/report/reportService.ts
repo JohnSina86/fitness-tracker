@@ -1,7 +1,6 @@
-import { dataLock } from '@/db/lifecycle';
+import { dataGeneration, dataLock } from '@/db/lifecycle';
 import { checkinRepo } from '@/db/repos/checkin';
-import type { Profile } from '@/db/repos/profile';
-import { restingHrRepo } from '@/db/repos/profile';
+import { profileRepo, restingHrRepo, type Profile } from '@/db/repos/profile';
 import { reportRepo, type ReportInputs, type StoredReport } from '@/db/repos/report';
 import { seriesRepo, type ReportSeries } from '@/db/repos/series';
 import { workoutRepo, type Workout } from '@/db/repos/workout';
@@ -9,7 +8,7 @@ import type { Db, DbExecutor } from '@/db/types';
 import { addDays, closedPeriodsBetween, type Period } from '@/domain/calendar';
 import { CALC_VERSION, POLICY } from '@/domain/policy';
 import { computeReport, rulesFromSettings, sourceFingerprint, type ReportInput, type ReportRules, type ReportWorkout } from '@/domain/report';
-import type { LocalDate } from '@/domain/types';
+import { BENCHMARKS, type LocalDate } from '@/domain/types';
 
 /**
  * Report lifecycle: reports exist for every closed period of every series.
@@ -90,15 +89,43 @@ function closedPeriodsOf(series: ReportSeries, today: LocalDate): Period[] {
  * runs itself, so nothing is ever recomputed twice for the same change. The
  * run holds the shared data lock, so it can never interleave with an import.
  */
-let inflight: Promise<StoredReport[]> | null = null;
+let inflight: { gen: number; promise: Promise<StoredReport[]> } | null = null;
 
-/** Brings every closed period up to date and returns all reports, newest first. Every report consumer goes through here. */
-export function ensureReports(db: Db, profile: Profile, today: LocalDate): Promise<StoredReport[]> {
-  if (inflight) return inflight;
-  inflight = dataLock.run(() => ensureReportsNow(db, profile, today)).finally(() => {
-    inflight = null;
+/**
+ * Brings every closed period up to date and returns the reports that belong
+ * to the current series inventory, newest first. Every report consumer goes
+ * through here. The profile is read inside the lock (never passed in), so a
+ * run queued before an import computes with the imported profile, and a
+ * promise cached before an import is never handed to a caller after it.
+ */
+export function ensureReports(db: Db, today: LocalDate): Promise<StoredReport[]> {
+  const gen = dataGeneration.current;
+  if (inflight && inflight.gen === gen) return inflight.promise;
+  const promise = dataLock.run(() => ensureReportsNow(db, today)).finally(() => {
+    if (inflight?.promise === promise) inflight = null;
   });
-  return inflight;
+  inflight = { gen, promise };
+  return promise;
+}
+
+/** Retained rules are trusted only when complete and in range; anything else (a hand-edited file) is replaced by today's rules. */
+function usableRules(r: unknown): r is ReportRules {
+  if (!r || typeof r !== 'object') return false;
+  const x = r as Partial<ReportRules>;
+  const fin = (n: unknown, lo: number, hi: number) => typeof n === 'number' && Number.isFinite(n) && n >= lo && n <= hi;
+  const targets = x.strengthTargets as Record<string, unknown> | undefined;
+  return x.calcVersion === CALC_VERSION && fin(x.bias, 0, 1) && fin(x.cardioTargetWeekly, 1, 100000) && !!targets && typeof targets === 'object' && BENCHMARKS.every((b) => fin(targets[b], 0.01, 100));
+}
+
+/** Every (series, closed period) a report may exist for; stored rows outside it are never rendered. */
+function inventoryOf(series: ReportSeries[], today: LocalDate): Array<{ series: ReportSeries; period: Period }> {
+  return series.flatMap((s) => closedPeriodsOf(s, today).map((period) => ({ series: s, period })));
+}
+const inventoryKey = (seriesId: string, periodKey: string) => `${seriesId}|${periodKey}`;
+
+async function listInventory(db: DbExecutor, inventory: Array<{ series: ReportSeries; period: Period }>): Promise<StoredReport[]> {
+  const keys = new Set(inventory.map((i) => inventoryKey(i.series.id, i.period.key)));
+  return (await reportRepo.listAll(db)).filter((r) => keys.has(inventoryKey(r.seriesId, r.periodKey)) && r.state !== 'stale');
 }
 
 /**
@@ -110,41 +137,41 @@ export function ensureReports(db: Db, profile: Profile, today: LocalDate): Promi
  * in comparability rather than old numbers under an old label.
  */
 function retainedRules(existing: StoredReport, current: ReportRules): { rules: ReportRules; usable: boolean } {
-  const r = existing.inputs?.rules;
-  const usable = !!r && typeof r.bias === 'number' && typeof r.cardioTargetWeekly === 'number' && !!r.strengthTargets && r.calcVersion === CALC_VERSION;
+  const r = (existing.inputs as Partial<ReportInputs> | undefined)?.rules;
+  const usable = usableRules(r);
   return { rules: usable ? r : current, usable };
 }
 
-async function ensureReportsNow(db: Db, profile: Profile, today: LocalDate): Promise<StoredReport[]> {
-  const series = await seriesRepo.all(db);
+async function ensureReportsNow(db: Db, today: LocalDate): Promise<StoredReport[]> {
+  const profile = await profileRepo.get(db);
+  if (!profile) return [];
+  const inventory = inventoryOf(await seriesRepo.all(db), today);
   const current = rulesFromSettings(profile.trainingScoreBias, profile.cardioTargetWeekly, profile.sex);
-  for (const s of series) {
-    for (const period of closedPeriodsOf(s, today)) {
-      const existing = await reportRepo.get(db, s.id, period.key);
-      const retained = existing ? retainedRules(existing, current) : { rules: current, usable: true };
-      const { input, inputs, fingerprint } = await loadInput(db, profile, s, period, retained.rules);
-      if (!existing) {
-        await reportRepo.insert(db, { seriesId: s.id, results: computeReport(input), inputs, sourceFingerprint: fingerprint });
-      } else if (existing.state === 'stale' || !retained.usable || existing.sourceFingerprint !== fingerprint) {
-        await reportRepo.recompute(db, existing, { results: computeReport(input), inputs, sourceFingerprint: fingerprint });
-      }
+  for (const { series: s, period } of inventory) {
+    const existing = await reportRepo.get(db, s.id, period.key);
+    const retained = existing ? retainedRules(existing, current) : { rules: current, usable: true };
+    const { input, inputs, fingerprint } = await loadInput(db, profile, s, period, retained.rules);
+    if (!existing) {
+      await reportRepo.insert(db, { seriesId: s.id, results: computeReport(input), inputs, sourceFingerprint: fingerprint });
+    } else if (existing.state === 'stale' || !retained.usable || existing.sourceFingerprint !== fingerprint) {
+      await reportRepo.recompute(db, existing, { results: computeReport(input), inputs, sourceFingerprint: fingerprint });
     }
   }
-  return reportRepo.listAll(db);
+  return listInventory(db, inventory);
 }
 
-/** Explicit action: rewrite every report under today's settings (each gets a revision). */
-export function recomputeAllUnderCurrentRules(db: Db, profile: Profile, today: LocalDate): Promise<StoredReport[]> {
+/** Explicit action: rewrite every report of the inventory under today's settings (each gets a revision). */
+export function recomputeAllUnderCurrentRules(db: Db, today: LocalDate): Promise<StoredReport[]> {
   return dataLock.run(async () => {
+    const profile = await profileRepo.get(db);
+    if (!profile) return [];
     const rules = rulesFromSettings(profile.trainingScoreBias, profile.cardioTargetWeekly, profile.sex);
-    const seriesById = new Map((await seriesRepo.all(db)).map((s) => [s.id, s]));
-    for (const existing of await reportRepo.listAll(db)) {
-      const s = seriesById.get(existing.seriesId);
-      if (!s) continue;
-      const period: Period = { calendar: existing.calendar, key: existing.periodKey, start: existing.periodStart, end: existing.periodEnd, year: 0, month: 0 };
+    for (const { series: s, period } of inventoryOf(await seriesRepo.all(db), today)) {
+      const existing = await reportRepo.get(db, s.id, period.key);
+      if (!existing) continue;
       const { input, inputs, fingerprint } = await loadInput(db, profile, s, period, rules);
       await reportRepo.recompute(db, existing, { results: computeReport(input), inputs, sourceFingerprint: fingerprint });
     }
-    return ensureReportsNow(db, profile, today);
+    return ensureReportsNow(db, today);
   });
 }

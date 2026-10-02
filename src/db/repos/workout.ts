@@ -435,7 +435,8 @@ export const workoutRepo = {
     await db.run('DELETE FROM workout WHERE id = ?', [workoutId]);
   },
 
-  async listCompleted(db: DbExecutor, opts: { limit?: number; before?: LocalDate } = {}): Promise<WorkoutSummary[]> {
+  /** Newest first; `before` is a (local_date, started_at) cursor so pages stay stable with several workouts on one day. */
+  async listCompleted(db: DbExecutor, opts: { limit?: number; before?: { localDate: LocalDate; startedAt: string } } = {}): Promise<WorkoutSummary[]> {
     const rows = await db.query<WorkoutRow & { entry_count: number; performed_sets: number; names: string | null }>(
       `SELECT w.*,
          (SELECT COUNT(*) FROM workout_exercise we WHERE we.workout_id = w.id) AS entry_count,
@@ -443,9 +444,9 @@ export const workoutRepo = {
             JOIN set_entry s ON s.workout_exercise_id = we.id LEFT JOIN cardio_entry c ON 0
             WHERE we.workout_id = w.id AND ${PERFORMED_SQL}) AS performed_sets,
          (SELECT GROUP_CONCAT(e.name, '\u001f') FROM workout_exercise we JOIN exercise e ON e.id = we.exercise_id WHERE we.workout_id = w.id ORDER BY we.position) AS names
-       FROM workout w WHERE w.status = 'completed' ${opts.before ? 'AND w.local_date < ?' : ''}
+       FROM workout w WHERE w.status = 'completed' ${opts.before ? 'AND (w.local_date < ? OR (w.local_date = ? AND w.started_at < ?))' : ''}
        ORDER BY w.local_date DESC, w.started_at DESC LIMIT ?`,
-      [...(opts.before ? [opts.before] : []), opts.limit ?? 50],
+      [...(opts.before ? [opts.before.localDate, opts.before.localDate, opts.before.startedAt] : []), opts.limit ?? 50],
     );
     return rows.map((r) => ({
       id: r.id,

@@ -86,12 +86,12 @@ export function ExerciseForm({ lang, initial, initialName, onSubmit, onCancel, e
           <Segmented<TrackingMode> label={t('exercise.mode')} value={mode} onChange={setMode} hint={t(`exercise.modeHint.${mode}`)} options={MODES.map((m) => ({ value: m, label: t(`exercise.modes.${m}`) }))} />
           <Segmented<Equipment> label={t('exercise.equipment')} value={equipment} onChange={setEquipment} options={EQUIPMENT.map((m) => ({ value: m, label: t(`exercise.equipments.${m}`) }))} />
           <div className="row">
-            <NumberField label={t('exercise.increment')} unit={t('common.kg')} lang={lang} value={incrementKg} onChange={setIncrementKg} step={0.5} min={0} decimals={2} hint={t('exercise.incrementHint', { kg: POLICY.equipmentIncrementKg[equipment] })} />
+            <NumberField label={t('exercise.increment')} unit={t('common.kg')} lang={lang} value={incrementKg} onChange={setIncrementKg} step={0.5} min={0} max={1000} decimals={2} hint={t('exercise.incrementHint', { kg: POLICY.equipmentIncrementKg[equipment] })} />
           </div>
           {mode !== 'hold' && (
             <div className="row">
-              <NumberField label={t('exercise.repMin')} lang={lang} value={repMin} onChange={setRepMin} step={1} min={1} decimals={0} />
-              <NumberField label={t('exercise.repMax')} lang={lang} value={repMax} onChange={setRepMax} step={1} min={1} decimals={0} />
+              <NumberField label={t('exercise.repMin')} lang={lang} value={repMin} onChange={setRepMin} step={1} min={1} max={1000} decimals={0} />
+              <NumberField label={t('exercise.repMax')} lang={lang} value={repMax} onChange={setRepMax} step={1} min={1} max={1000} decimals={0} />
             </div>
           )}
           {canBenchmark && (

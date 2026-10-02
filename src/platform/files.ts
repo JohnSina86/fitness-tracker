@@ -18,11 +18,40 @@ export async function writePrivateText(path: string, text: string): Promise<stri
   return r.uri;
 }
 
-/** Writes to the public Documents folder (user-visible). Returns the URI. */
-export async function writeDocumentText(path: string, text: string): Promise<string | null> {
-  if (!native()) return downloadInBrowser(path, text);
-  const r = await Filesystem.writeFile({ path, data: text, directory: Directory.Documents, encoding: Encoding.UTF8, recursive: true });
-  return r.uri;
+export interface SavedFile {
+  uri: string;
+  /** `documents` is user-visible and importable later; `cache` is reachable only through Share. */
+  location: 'documents' | 'cache';
+}
+
+/**
+ * Saves a user-facing file. Public Documents needs a runtime permission below
+ * Android 11 and can be refused; then the file goes to the app cache, which
+ * the caller must offer through the share sheet so it is not lost.
+ */
+export async function saveUserText(path: string, text: string): Promise<SavedFile | null> {
+  if (!native()) {
+    downloadInBrowser(path, text);
+    return null;
+  }
+  try {
+    let perm = await Filesystem.checkPermissions();
+    if (perm.publicStorage !== 'granted') perm = await Filesystem.requestPermissions();
+    if (perm.publicStorage === 'granted') {
+      const r = await Filesystem.writeFile({ path, data: text, directory: Directory.Documents, encoding: Encoding.UTF8, recursive: true });
+      return { uri: r.uri, location: 'documents' };
+    }
+  } catch {
+    /* fall through to the cache */
+  }
+  const r = await Filesystem.writeFile({ path, data: text, directory: Directory.Cache, encoding: Encoding.UTF8, recursive: true });
+  return { uri: r.uri, location: 'cache' };
+}
+
+/** Reads a file the user picked (a content:// URI on Android) as UTF-8 text. */
+export async function readPickedText(path: string): Promise<string> {
+  const r = await Filesystem.readFile({ path, encoding: Encoding.UTF8 });
+  return typeof r.data === 'string' ? r.data : await r.data.text();
 }
 
 /** Writes to cache and opens the Android share sheet. */

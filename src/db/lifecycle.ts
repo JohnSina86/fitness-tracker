@@ -7,3 +7,9 @@ import { Mutex } from './mutex';
  * import committed, and no import can land in the middle of a report run.
  */
 export const dataLock = new Mutex();
+
+/**
+ * Bumped by every import. Work that captured state before an import (an
+ * in-flight report run, a cached promise) must not be reused after it.
+ */
+export const dataGeneration = { current: 0 };

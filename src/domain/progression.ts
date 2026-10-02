@@ -67,7 +67,10 @@ export function suggestNext(spec: ExerciseSpec, lastWorkingSets: WorkingSet[]): 
   const sets = lastWorkingSets.filter((s) => s.reps !== null);
   if (!sets.length) return null;
   const last = sets[sets.length - 1]!;
-  const load = snapNearest(last.loadKg ?? 0, inc);
+  // What was actually lifted (may be off the increment grid after an override).
+  // Rules that repeat or only change reps keep it; only load changes snap to the grid.
+  const actual = last.loadKg ?? 0;
+  const load = snapNearest(actual, inc);
   const maxRpe = Math.max(...sets.map((s) => s.rpe ?? P.assumedRpe));
   const minReps = Math.min(...sets.map((s) => s.reps as number));
   const allAtTop = sets.every((s) => (s.reps as number) >= spec.repMax);
@@ -90,14 +93,14 @@ export function suggestNext(spec: ExerciseSpec, lastWorkingSets: WorkingSet[]): 
   // 3. Easy → more load (weighted) or one more rep (bodyweight, until the range tops out).
   if (maxRpe <= P.rpeEasy) {
     if (spec.mode === 'bodyweight' && last.reps! < spec.repMax) {
-      return { loadKg: load, reps: last.reps! + 1, rule: 'easy_add_rep' };
+      return { loadKg: actual, reps: last.reps! + 1, rule: 'easy_add_rep' };
     }
     return { loadKg: harder(load), reps: last.reps!, rule: 'easy_increase' };
   }
   // 4. Hard → repeat.
   if (maxRpe >= P.rpeHard) {
-    return { loadKg: load, reps: last.reps!, rule: 'hard_repeat' };
+    return { loadKg: actual, reps: last.reps!, rule: 'hard_repeat' };
   }
   // 5. Otherwise one more rep, capped at the top of the range.
-  return { loadKg: load, reps: Math.min(spec.repMax, last.reps! + 1), rule: 'add_rep' };
+  return { loadKg: actual, reps: Math.min(spec.repMax, last.reps! + 1), rule: 'add_rep' };
 }

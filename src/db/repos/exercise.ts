@@ -1,6 +1,7 @@
 import { normalizeSearchKey } from '@/domain/numberInput';
 import { POLICY } from '@/domain/policy';
 import { MUSCLE_KEYS, type Benchmark, type Equipment, type ExerciseType, type MuscleKey, type MuscleRole, type TrackingMode } from '@/domain/types';
+import { checkValue, columnSpec } from '../backup/schema';
 import { newId, nowIso } from '../ids';
 import type { DbExecutor } from '../types';
 
@@ -40,7 +41,7 @@ export interface ExerciseInput {
   muscles: ReadonlyArray<ExerciseMuscle>;
 }
 
-export type ExerciseErrorCode = 'empty_name' | 'duplicate_name' | 'needs_primary_muscle' | 'benchmark_requires_barbell' | 'type_mode_mismatch' | 'bad_rep_range' | 'unknown_muscle' | 'not_found';
+export type ExerciseErrorCode = 'empty_name' | 'duplicate_name' | 'needs_primary_muscle' | 'benchmark_requires_barbell' | 'type_mode_mismatch' | 'bad_rep_range' | 'unknown_muscle' | 'not_found' | 'invalid_value';
 
 export class ExerciseError extends Error {
   constructor(public readonly code: ExerciseErrorCode) {
@@ -74,6 +75,10 @@ function validate(input: ExerciseInput): asserts input is ExerciseInput {
   const repMin = input.repMin ?? POLICY.progression.defaultRepMin;
   const repMax = input.repMax ?? POLICY.progression.defaultRepMax;
   if (!(repMin >= 1 && repMax >= repMin)) throw new ExerciseError('bad_rep_range');
+  // The same limits the backup validator applies, so every stored exercise can round-trip.
+  for (const [col, v] of [['increment_kg', input.incrementKg], ['rep_min', repMin], ['rep_max', repMax]] as const) {
+    if (v !== undefined && checkValue(v, columnSpec('exercise', col))) throw new ExerciseError('invalid_value');
+  }
 }
 
 const musclesJson = (m: ReadonlyArray<ExerciseMuscle>) =>

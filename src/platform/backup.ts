@@ -3,28 +3,28 @@ import { FilePicker } from '@capawesome/capacitor-file-picker';
 import { exportAll } from '@/db/backup/exportData';
 import { importAll, validateBackup, type Validation } from '@/db/backup/importData';
 import { BACKUP_MAX_BYTES } from '@/db/backup/schema';
-import { dataLock } from '@/db/lifecycle';
+import { dataGeneration, dataLock } from '@/db/lifecycle';
 import type { Db } from '@/db/types';
-import { decryptText, encryptText, fromBase64, isEncryptedEnvelope, WrongPasswordError, type EncryptedEnvelope } from './crypto';
-import { shareText, stamp, writeDocumentText, writePrivateText } from './files';
+import { decryptText, encryptText, isEncryptedEnvelope, WrongPasswordError, type EncryptedEnvelope } from './crypto';
+import { readPickedText, saveUserText, shareText, stamp, type SavedFile } from './files';
 
 const native = () => Capacitor.isNativePlatform();
 
 export interface ExportResult {
   fileName: string;
-  /** Where it was saved (native Documents URI); null in the browser (downloaded). */
-  uri: string | null;
+  /** Where it was saved; null in the browser (downloaded). */
+  saved: SavedFile | null;
   text: string;
 }
 
-/** Builds the backup (optionally encrypted) and saves it to Documents (or downloads it on web). */
+/** Builds the backup (optionally encrypted) and saves it to Documents, or to the cache when Documents is refused. */
 export async function exportBackup(db: Db, password: string | null): Promise<ExportResult> {
   const envelope = await exportAll(db);
   const plain = JSON.stringify(envelope);
   const text = password ? JSON.stringify(await encryptText(plain, password)) : plain;
   const fileName = `fitness-tracker-backup-${stamp()}${password ? '.enc' : ''}.json`;
-  const uri = await writeDocumentText(`FitnessTracker/${fileName}`, text);
-  return { fileName, uri, text };
+  const saved = await saveUserText(`FitnessTracker/${fileName}`, text);
+  return { fileName, saved, text };
 }
 
 export async function shareBackup(r: ExportResult, title: string): Promise<void> {
@@ -36,23 +36,31 @@ export interface PickedFile {
   text: string;
 }
 
-/** Lets the user choose a backup file. Returns null when cancelled. */
+/**
+ * Lets the user choose a backup file. Returns null when cancelled. The size
+ * is checked from the picker's metadata BEFORE the file is read (the picker
+ * would otherwise load and base64-encode the whole file in native memory);
+ * an unknown size is refused rather than guessed.
+ */
 export async function pickBackupFile(): Promise<PickedFile | null> {
   if (native()) {
-    const res = await FilePicker.pickFiles({ types: ['application/json', 'text/plain', 'application/octet-stream'], limit: 1, readData: true });
+    const res = await FilePicker.pickFiles({ types: ['application/json', 'text/plain', 'application/octet-stream'], limit: 1, readData: false });
     const f = res.files[0];
-    if (!f?.data) return null;
+    if (!f) return null;
+    if (typeof f.size !== 'number' || !Number.isFinite(f.size) || !f.path) throw new Error('file_size_unknown');
     if (f.size > BACKUP_MAX_BYTES) throw new Error('file_too_large');
-    return { name: f.name, text: new TextDecoder().decode(fromBase64(f.data)) };
+    const text = await readPickedText(f.path);
+    if (text.length > BACKUP_MAX_BYTES) throw new Error('file_too_large');
+    return { name: f.name, text };
   }
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.json,application/json';
     input.onchange = async () => {
       const f = input.files?.[0];
       if (!f) return resolve(null);
-      if (f.size > BACKUP_MAX_BYTES) throw new Error('file_too_large');
+      if (f.size > BACKUP_MAX_BYTES) return reject(new Error('file_too_large'));
       resolve({ name: f.name, text: await f.text() });
     };
     input.oncancel = () => resolve(null);
@@ -86,15 +94,25 @@ export async function inspectBackup(text: string, password: string | null): Prom
   return v.ok ? { kind: 'ready', validation: v } : { kind: 'invalid', errors: v.errors };
 }
 
+export interface ImportResult {
+  /** The pre-import copy of the previous data, saved like a normal export so Import can pick it to undo. */
+  safety: { fileName: string; saved: SavedFile | null };
+}
+
 /**
- * Replaces all data with the validated backup. A copy of the current data is
- * written to app-private storage first, so a mistaken import is recoverable.
- * Runs under the shared data lock so no report run can straddle the swap.
+ * Replaces all data with the validated backup. The previous data is first
+ * saved as an ordinary, user-visible export (Documents, or the cache when
+ * Documents is refused), so a mistaken import can be undone with Import.
+ * Runs under the shared data lock and bumps the data generation so nothing
+ * computed from the old rows survives the swap.
  */
-export function performImport(db: Db, validation: Extract<Validation, { ok: true }>): Promise<void> {
+export function performImport(db: Db, validation: Extract<Validation, { ok: true }>): Promise<ImportResult> {
   return dataLock.run(async () => {
     const current = await exportAll(db);
-    await writePrivateText(`safety/pre-import-${stamp()}.json`, JSON.stringify(current));
+    const fileName = `fitness-tracker-pre-import-${stamp()}.json`;
+    const saved = await saveUserText(`FitnessTracker/${fileName}`, JSON.stringify(current));
     await importAll(db, validation.envelope);
+    dataGeneration.current += 1;
+    return { safety: { fileName, saved } };
   });
 }

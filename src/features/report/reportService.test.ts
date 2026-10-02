@@ -7,7 +7,7 @@ import { profileRepo, restingHrRepo, type Profile } from '@/db/repos/profile';
 import { seriesRepo } from '@/db/repos/series';
 import { workoutRepo } from '@/db/repos/workout';
 import { openSqlJsDb, type SqlJsDb } from '@/db/sqljs';
-import { dataLock } from '@/db/lifecycle';
+import { dataGeneration, dataLock } from '@/db/lifecycle';
 import { ensureReports, recomputeAllUnderCurrentRules, relevantRestingHrRows } from './reportService';
 
 let db: SqlJsDb;
@@ -33,50 +33,50 @@ beforeEach(async () => {
 
 describe('ensureReports', () => {
   it('creates one report per closed period and is idempotent', async () => {
-    const first = await ensureReports(db, profile, '2026-10-02');
+    const first = await ensureReports(db, '2026-10-02');
     expect(first.map((r) => [r.periodKey, r.state])).toEqual([['g:2026-09', 'complete']]);
-    const again = await ensureReports(db, profile, '2026-10-02');
+    const again = await ensureReports(db, '2026-10-02');
     expect(again[0]!.revisionCount).toBe(0);
     expect(again[0]!.computedAt).toBe(first[0]!.computedAt);
   });
 
   it('concurrent callers share one run (no duplicate revisions)', async () => {
-    await ensureReports(db, profile, '2026-10-02');
+    await ensureReports(db, '2026-10-02');
     // Change source data so a recompute is due, then call four times at once.
     await checkinRepo.upsert(db, '2026-09-20', { weightKg: 79 });
-    const results = await Promise.all([1, 2, 3, 4].map(() => ensureReports(db, profile, '2026-10-02')));
+    const results = await Promise.all([1, 2, 3, 4].map(() => ensureReports(db, '2026-10-02')));
     expect(results.every((r) => r[0]!.revisionCount === 1)).toBe(true);
     expect(await db.query('SELECT COUNT(*) AS n FROM report_revision')).toEqual([{ n: 1 }]);
   });
 
   it('recomputes under retained rules when source data changes; settings changes do not touch it', async () => {
-    const [r1] = await ensureReports(db, profile, '2026-10-02');
-    const changedProfile = await profileRepo.update(db, { trainingScoreBias: 0.9 });
-    const [r2] = await ensureReports(db, changedProfile, '2026-10-02');
+    const [r1] = await ensureReports(db, '2026-10-02');
+    await profileRepo.update(db, { trainingScoreBias: 0.9 });
+    const [r2] = await ensureReports(db, '2026-10-02');
     expect(r2!.revisionCount).toBe(0);
     expect(r2!.inputs.rules.bias).toBe(0.5);
     // Edit a workout in the period → fingerprint differs → recompute under the retained bias 0.5.
     const w = (await workoutRepo.listBetween(db, '2026-09-01', '2026-09-01'))[0]!;
     await workoutRepo.updateSet(db, w.entries[0]!.sets[0]!.id, { loadKg: 150 });
-    const [r3] = await ensureReports(db, changedProfile, '2026-10-02');
+    const [r3] = await ensureReports(db, '2026-10-02');
     expect(r3!.revisionCount).toBe(1);
     expect(r3!.inputs.rules.bias).toBe(0.5);
     expect(r3!.sourceFingerprint).not.toBe(r1!.sourceFingerprint);
     // The explicit action applies the new bias.
-    const [r4] = await recomputeAllUnderCurrentRules(db, changedProfile, '2026-10-02');
+    const [r4] = await recomputeAllUnderCurrentRules(db, '2026-10-02');
     expect(r4!.inputs.rules.bias).toBe(0.9);
     expect(r4!.revisionCount).toBe(2);
   });
 
   it('a resting-HR change dated after the period does not revise it (R16)', async () => {
-    const [r1] = await ensureReports(db, profile, '2026-10-02');
+    const [r1] = await ensureReports(db, '2026-10-02');
     await restingHrRepo.set(db, '2026-10-02', 55);
-    const [r2] = await ensureReports(db, profile, '2026-10-02');
+    const [r2] = await ensureReports(db, '2026-10-02');
     expect(r2!.revisionCount).toBe(0);
     expect(r2!.sourceFingerprint).toBe(r1!.sourceFingerprint);
     // One effective inside the period does.
     await restingHrRepo.set(db, '2026-09-15', 58);
-    const [r3] = await ensureReports(db, profile, '2026-09-15' < '2026-10-02' ? '2026-10-02' : '2026-10-02');
+    const [r3] = await ensureReports(db, '2026-09-15' < '2026-10-02' ? '2026-10-02' : '2026-10-02');
     expect(r3!.revisionCount).toBe(1);
     expect(r3!.inputs.restingHrRows).toEqual([['2026-09-01', 60], ['2026-09-15', 58]]);
   });
@@ -88,13 +88,13 @@ describe('ensureReports', () => {
   });
 
   it('a report with unusable or foreign-version retained rules is recomputed under current rules (R07)', async () => {
-    const [r1] = await ensureReports(db, profile, '2026-10-02');
+    const [r1] = await ensureReports(db, '2026-10-02');
     await db.run("UPDATE report SET inputs_json = ?", [JSON.stringify({ ...r1!.inputs, rules: { ...r1!.inputs.rules, calcVersion: 0 } })]);
-    const [r2] = await ensureReports(db, profile, '2026-10-02');
+    const [r2] = await ensureReports(db, '2026-10-02');
     expect(r2!.revisionCount).toBe(1);
     expect(r2!.inputs.rules.calcVersion).toBe(r1!.inputs.rules.calcVersion);
     await db.run("UPDATE report SET inputs_json = '{}', state = 'stale'");
-    const [r3] = await ensureReports(db, profile, '2026-10-02');
+    const [r3] = await ensureReports(db, '2026-10-02');
     expect(r3!.state).toBe('complete');
     expect(r3!.inputs.rules.bias).toBe(0.5);
   });
@@ -104,7 +104,7 @@ describe('ensureReports', () => {
     const gate = new Promise<void>((r) => (release = r));
     const importing = dataLock.run(() => gate); // an "import" holding the lock
     let reportDone = false;
-    const run = ensureReports(db, profile, '2026-10-02').then(() => {
+    const run = ensureReports(db, '2026-10-02').then(() => {
       reportDone = true;
     });
     await new Promise((r) => setTimeout(r, 30));
@@ -114,10 +114,46 @@ describe('ensureReports', () => {
     expect(reportDone).toBe(true);
   });
 
+  it('malformed retained rules are replaced by current rules, never executed (I2-01)', async () => {
+    const [r1] = await ensureReports(db, '2026-10-02');
+    await db.run('UPDATE report SET inputs_json = ?', [JSON.stringify({ ...r1!.inputs, rules: { ...r1!.inputs.rules, bias: 2 } })]);
+    const [r2] = await ensureReports(db, '2026-10-02');
+    expect(r2!.inputs.rules.bias).toBe(0.5);
+    await db.run('UPDATE report SET inputs_json = ?', [JSON.stringify({ ...r1!.inputs, rules: { ...r1!.inputs.rules, strengthTargets: {} } })]);
+    const [r3] = await ensureReports(db, '2026-10-02');
+    expect(r3!.inputs.rules.strengthTargets.squat).toBe(2);
+    expect(r3!.results.strength.component.status).toBe('available'); // computed, not crashed, under valid targets
+  });
+
+  it('stored reports outside the closed-period inventory are never returned (I2-02)', async () => {
+    const series = (await seriesRepo.current(db))!;
+    await db.run(
+      `INSERT INTO report (id, series_id, calendar, period_key, period_start, period_end, state, calc_version, rules_key, inputs_json, source_fingerprint, results_json, computed_at, created_at, updated_at)
+       VALUES ('mid', ?, 'gregorian', 'g:2026-10', '2026-10-01', '2026-10-31', 'complete', 1, 'k', '{}', 'f', '{}', 't', 't', 't')`,
+      [series.id],
+    );
+    const all = await ensureReports(db, '2026-10-02');
+    expect(all.map((r) => r.periodKey)).toEqual(['g:2026-09']);
+    const again = await recomputeAllUnderCurrentRules(db, '2026-10-02');
+    expect(again.map((r) => r.periodKey)).toEqual(['g:2026-09']);
+  });
+
+  it('reads the profile inside the lock and drops a promise cached before an import (I2-03)', async () => {
+    const [before] = await ensureReports(db, '2026-10-02');
+    const p1 = ensureReports(db, '2026-10-02');
+    dataGeneration.current += 1; // an import happened
+    const p2 = ensureReports(db, '2026-10-02');
+    expect(p2).not.toBe(p1);
+    await Promise.all([p1, p2]);
+    await profileRepo.update(db, { sex: 'F' }); // imported profile differs
+    const [after] = await ensureReports(db, '2026-10-02');
+    expect(after!.sourceFingerprint).not.toBe(before!.sourceFingerprint); // computed with the profile read from the DB
+  });
+
   it('a stale (imported) report is recomputed on open', async () => {
-    const [r] = await ensureReports(db, profile, '2026-10-02');
+    const [r] = await ensureReports(db, '2026-10-02');
     await db.run("UPDATE report SET state = 'stale'");
-    const [after] = await ensureReports(db, profile, '2026-10-02');
+    const [after] = await ensureReports(db, '2026-10-02');
     expect(after!.state).toBe('complete');
     expect(after!.revisionCount).toBe(r!.revisionCount + 1);
   });
