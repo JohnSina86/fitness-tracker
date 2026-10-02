@@ -10,6 +10,7 @@ import type { Calendar, Language } from '@/domain/types';
 import { fmtNum } from '@/i18n/format';
 import { clock } from '@/platform/clock';
 import { permissionState, type PermissionState } from '@/platform/notifications';
+import { recomputeAllUnderCurrentRules } from '@/features/report/reportService';
 import { BackupSection } from './BackupSection';
 
 export function SettingsScreen() {
@@ -24,6 +25,7 @@ export function SettingsScreen() {
   const [savedMsg, setSavedMsg] = useState(false);
   const [perm, setPerm] = useState<PermissionState>('unavailable');
   const [calendarError, setCalendarError] = useState<string | null>(null);
+  const [recomputing, setRecomputing] = useState(false);
 
   useEffect(() => {
     void restingHrRepo.effectiveAt(db, clock.get().today()).then(setRestingHr);
@@ -137,6 +139,19 @@ export function SettingsScreen() {
             if (v !== null && v > 0) void patch({ cardioTargetWeekly: v });
           }}
         />
+        <p className="hint">{t('settings.rulesNote')}</p>
+        <button
+          type="button"
+          className="cyber-btn ghost"
+          disabled={recomputing}
+          onClick={() => {
+            if (!window.confirm(t('settings.recomputeConfirm'))) return;
+            setRecomputing(true);
+            void recomputeAllUnderCurrentRules(db, profile, clock.get().today()).then(() => { setRecomputing(false); flash(); });
+          }}
+        >
+          {t('settings.recomputeAll')}
+        </button>
       </section>
 
       <section className="cyber-card quiet stack">

@@ -68,12 +68,14 @@ export function strengthComponent(input: {
   const targets = POLICY.strengthTargets[input.sex];
   const bw = input.bodyweight;
 
-  // One entry per benchmark: keep the best.
+  // One entry per benchmark. A tested single is ground truth and beats any
+  // formula estimate, even a higher one; among the same kind the higher wins.
+  const rank = (l: LiftEstimate) => (l.kind === 'tested' ? 1 : 0);
   const best = new Map<Benchmark, LiftEstimate>();
   for (const l of input.lifts) {
     if (!(l.e1rm > 0)) continue;
     const cur = best.get(l.benchmark);
-    if (!cur || l.e1rm > cur.e1rm) best.set(l.benchmark, l);
+    if (!cur || rank(l) > rank(cur) || (rank(l) === rank(cur) && l.e1rm > cur.e1rm)) best.set(l.benchmark, l);
   }
 
   const lifts: LiftResult[] = BENCHMARKS.filter((b) => best.has(b)).map((b) => {

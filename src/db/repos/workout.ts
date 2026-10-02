@@ -424,6 +424,12 @@ export const workoutRepo = {
     }));
   },
 
+  /** Full workouts (any status) dated within [start, end], oldest first. */
+  async listBetween(db: DbExecutor, start: LocalDate, end: LocalDate): Promise<Workout[]> {
+    const rows = await db.query<WorkoutRow>('SELECT * FROM workout WHERE local_date BETWEEN ? AND ? ORDER BY local_date, started_at', [start, end]);
+    return hydrate(db, rows);
+  },
+
   /** Distinct dates with a completed workout containing ≥1 performed entry (feeds eligibility and body state). */
   async performedWorkoutDates(db: DbExecutor, start: LocalDate, end: LocalDate): Promise<LocalDate[]> {
     const rows = await db.query<{ local_date: string }>(

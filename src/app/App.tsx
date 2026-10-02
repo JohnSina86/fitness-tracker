@@ -11,6 +11,7 @@ import { WorkoutScreen } from '@/features/workouts/WorkoutScreen';
 import { WorkoutsScreen } from '@/features/workouts/WorkoutsScreen';
 import { listenForTaps, reconcileNotifications } from '@/platform/notifications';
 import { OnboardingScreen } from '@/features/onboarding/OnboardingScreen';
+import { ReportScreen } from '@/features/report/ReportScreen';
 import { SettingsScreen } from '@/features/settings/SettingsScreen';
 
 /** Loads the profile once the DB is ready; routes to onboarding when there is none. */
@@ -79,7 +80,7 @@ const router = createHashRouter([
           { path: '/workouts/:id', element: <WorkoutScreen /> },
           { path: '/exercises', element: <ExerciseLibraryScreen /> },
           { path: '/trends', element: <Placeholder name="Trends" /> },
-          { path: '/report', element: <Placeholder name="Report" /> },
+          { path: '/report', element: <ReportScreen /> },
           { path: '/settings', element: <SettingsScreen /> },
           { path: '*', element: <Navigate to="/" replace /> },
         ],

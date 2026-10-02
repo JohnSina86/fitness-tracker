@@ -198,6 +198,11 @@ html[dir="rtl"] .sets .set-head { letter-spacing: 0; text-transform: none; }
 .set-row.performed .cyber-input.compact { border-color: var(--ui-cyan); }
 textarea.cyber-input { resize: vertical; font-family: var(--ui-font-body); }
 
+.table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
+.table th { text-align: start; font: 600 0.6875rem var(--ui-font-display); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ui-text-muted); padding: 6px 4px; border-bottom: 1px solid var(--ui-border-muted); }
+.table td { padding: 8px 4px; border-bottom: 1px solid var(--ui-border-muted); }
+html[dir="rtl"] .table th { letter-spacing: 0; text-transform: none; }
+
 /* Bottom tab bar */
 .tabbar {
   position: fixed; inset-inline: 0; bottom: 0; z-index: 10;

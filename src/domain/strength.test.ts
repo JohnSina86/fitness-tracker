@@ -54,17 +54,19 @@ describe('strengthComponent', () => {
     if (r.component.status === 'available') expect(r.component.value).toBe(75);
   });
 
-  it('keeps the best estimate per benchmark', () => {
+  it('keeps the best per benchmark, and a tested single beats any estimate', () => {
     const r = strengthComponent({
       sex: 'M',
       bodyweight: bw,
       lifts: [
-        { benchmark: 'squat', e1rm: 150, kind: 'estimated' },
-        { benchmark: 'squat', e1rm: 160, kind: 'tested' },
+        { benchmark: 'squat', e1rm: 185, kind: 'estimated' },
+        { benchmark: 'squat', e1rm: 170, kind: 'tested' },
         { benchmark: 'ohp', e1rm: 60, kind: 'estimated' },
+        { benchmark: 'ohp', e1rm: 65, kind: 'estimated' },
       ],
     });
-    expect(r.lifts[0]).toMatchObject({ benchmark: 'squat', e1rm: 160, kind: 'tested' });
+    expect(r.lifts[0]).toMatchObject({ benchmark: 'squat', e1rm: 170, kind: 'tested' });
+    expect(r.lifts[1]).toMatchObject({ benchmark: 'ohp', e1rm: 65 });
   });
 
   it('fewer than 2 lifts → insufficient data, never 0, raw e1RM still returned', () => {
