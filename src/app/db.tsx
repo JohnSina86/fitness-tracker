@@ -26,8 +26,13 @@ export function DbProvider({ children }: { children: ReactNode }) {
     try {
       db = await openCapacitorDb();
       await prepareDb(db, (from, to) => safetyExport(db!, from, to));
-      // Dev-only console access for seeding and inspection: `__db.query('SELECT …')`.
-      if (import.meta.env.DEV) (window as unknown as { __db: Db }).__db = db;
+      // Dev-only console access: `__db.query('SELECT …')`, `__seed(90)`.
+      if (import.meta.env.DEV) {
+        const w = window as unknown as { __db: Db; __seed: (days?: number) => Promise<string> };
+        w.__db = db;
+        const handle = db;
+        w.__seed = async (days = 90) => (await import('@/dev/seed')).seed(handle, (await import('@/platform/clock')).clock.get().today(), days);
+      }
       setState({ status: 'ready', db });
     } catch (error) {
       console.error(error);

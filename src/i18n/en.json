@@ -282,6 +282,34 @@
       "not_eligible": "month not eligible"
     }
   },
+  "trends": {
+    "title": "Trends",
+    "range": "Range",
+    "days": "{{n}} days",
+    "custom": "Custom",
+    "from": "From",
+    "to": "To",
+    "date": "Date",
+    "month": "Month",
+    "weight": "Weight",
+    "weighIns": "Weigh-ins",
+    "weightAvg": "7-day average",
+    "e1rm": "Estimated 1RM",
+    "e1rmNote": "Best RPE-adjusted estimate per session for benchmark lifts (a single at RPE 10 counts as tested).",
+    "reports": "Monthly indices",
+    "reportsNote": "Strength index, cardio load index and Training Score per report. The line breaks where the scoring rules changed.",
+    "rulesChanged": "rules changed",
+    "tableView": "Table view",
+    "noData": "No data in this range.",
+    "insights": "Observations",
+    "noInsights": "Not enough logged days yet for comparisons (each group needs at least 5 days).",
+    "insightsNote": "Descriptive comparisons of your own logged days; they do not establish cause.",
+    "insight": {
+      "stress": "On the day after a short night (<6 h) your stress averaged {{short}} ({{ns}} days) vs {{normal}} after 7 h+ ({{nn}} days).",
+      "intake": "On the day after a short night (<6 h) your food rating averaged {{short}} ({{ns}} days) vs {{normal}} after 7 h+ ({{nn}} days).",
+      "weight": "Weight: first 7 weigh-ins averaged {{first}} kg, last 7 averaged {{last}} kg ({{delta}} kg over {{days}} days)."
+    }
+  },
   "home": {
     "greeting": "Hello, {{name}}",
     "placeholder": "The body model goes here.",

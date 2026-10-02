@@ -203,6 +203,24 @@ textarea.cyber-input { resize: vertical; font-family: var(--ui-font-body); }
 .table td { padding: 8px 4px; border-bottom: 1px solid var(--ui-border-muted); }
 html[dir="rtl"] .table th { letter-spacing: 0; text-transform: none; }
 
+/* Charts (dataviz skill): categorical slots validated against #0d0d11 with validate_palette.js (dark mode, all checks pass) */
+.viz {
+  --viz-surface: #0d0d11;
+  --viz-grid: #1c1c22;      /* hairline, one shade off the surface */
+  --viz-axis: #383835;
+  --viz-ink: #898781;       /* axis/tick labels */
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  display: flex; flex-direction: column; gap: 16px;
+  transition: opacity 0.15s ease;
+}
+.chart-card .recharts-wrapper { font-family: var(--ui-font-body); }
+.chart-card details { margin-top: 4px; }
+.chart-card summary { cursor: pointer; }
+.chart-card .table td { font-variant-numeric: tabular-nums; }
+
 /* Bottom tab bar */
 .tabbar {
   position: fixed; inset-inline: 0; bottom: 0; z-index: 10;

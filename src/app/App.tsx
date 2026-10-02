@@ -13,6 +13,7 @@ import { listenForTaps, reconcileNotifications } from '@/platform/notifications'
 import { OnboardingScreen } from '@/features/onboarding/OnboardingScreen';
 import { ReportScreen } from '@/features/report/ReportScreen';
 import { SettingsScreen } from '@/features/settings/SettingsScreen';
+import { TrendsScreen } from '@/features/trends/TrendsScreen';
 
 /** Loads the profile once the DB is ready; routes to onboarding when there is none. */
 function ProfileGate() {
@@ -79,7 +80,7 @@ const router = createHashRouter([
           { path: '/workouts', element: <WorkoutsScreen /> },
           { path: '/workouts/:id', element: <WorkoutScreen /> },
           { path: '/exercises', element: <ExerciseLibraryScreen /> },
-          { path: '/trends', element: <Placeholder name="Trends" /> },
+          { path: '/trends', element: <TrendsScreen /> },
           { path: '/report', element: <ReportScreen /> },
           { path: '/settings', element: <SettingsScreen /> },
           { path: '*', element: <Navigate to="/" replace /> },
