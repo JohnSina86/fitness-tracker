@@ -315,3 +315,34 @@ Proof: `npx vitest run` → 206 passed (8 new); `npx tsc --noEmit -p tsconfig.js
 | I6-06 | Check-in holds "today" in state and follows a date change (resume, or a 60 s tick) only when nothing is dirty; the editing buffer is never replaced under an unsaved edit. |
 
 Proof: `npx vitest run` → 207 passed; `npx tsc --noEmit -p tsconfig.json` clean. Merged into `main` together with the UX fixes; debug APK rebuilt. Rounds UX and 7 are uninspected (budget exhausted; a further round needs the user's authorisation and a clean checkout).
+
+**Budget change — 2026-10-02:** user asked for "the 7th run" on a cheaper Codex model, then named "sol, the mid pack model". MAX_INSPECTION_ROUNDS 7. A first attempt on `gpt-6-luna` was stopped by the host within a minute when the user changed the model (not a round, no output used).
+
+## Inspection 7 — 2026-10-02 (fresh Codex session, builder = Claude)
+- Runner result: `scratchpad/claudex/inspect-7b/claudex-6qq2imtg/result.json`, status **completed**. Session `01a0fb0e-7ba1-7d43-b08b-7f6207b9c2a4`, CLI 0.154.0, **requested model `gpt-6-sol`, effort `high`** (observed model: not reported). Codex warned "Model metadata for `gpt-6-sol` not found. Defaulting to fallback metadata". 287 s.
+- Inspected the clean checkout at `60f6145` (rounds UX + 7), base `e7edf76`; plan SHA256 verified.
+- Caveat: rounds 1–6 were reviewed by the CLI default (`gpt-6-astra`, high); this round used a lighter model, so its coverage is weaker evidence.
+- Verdict: **REVISE** — 7 findings (5 medium, 2 low, no high). "Material defects remain in report comparability, cached source provenance, and post-import profile editing."
+
+| ID | Sev | Finding (reviewer) | Position |
+|---|---|---|---|
+| IR-01 | medium | Changing sex recomputes old reports with the new TRIMP coefficients but the retained (old-sex) strength targets, under the same rules key. | Accept |
+| IR-02 | medium | Settings' new name/DOB/height editors are initialised once; after an import they show the old profile and a blur can write the old name over the imported one. | Accept |
+| IR-03 | medium | The content-only fingerprint ignores ids, so a best-lift workout deleted and re-logged identically leaves the report's "Open workout" link dead. | Accept |
+| IR-04 | medium | "Repeat" deletes the open draft before building the repeat in a separate transaction; a failing repeat loses the draft. | Accept |
+| IR-05 | medium | "Use plan" takes the typed patch before its write; a failed write still resets the input, so the typed value is lost. | Accept |
+| IR-06 | low | Device checklist expects an inexact reminder "within a few minutes"; the plugin's idle-allowed alarm gives no such bound. | Accept |
+| IR-07 | low | RELEASE.md's keytool line uses cmd.exe `%USERPROFILE%` and assumes the folder exists. | Accept |
+
+### Fix round 8 — 2026-10-02 (host = builder; **uninspected**)
+| ID | Action taken |
+|---|---|
+| IR-01 | Reports record the sex they were computed for (`inputs.sex`; older reports: inferred from which policy target set they hold). When the profile's sex differs, the retained rules keep their bias and cardio target but take the corrected sex's strength targets, so TRIMP and targets agree and the rules key changes (trend break shown). Test: sex corrected M→F with today's bias 0.9 → F targets, retained bias 0.5, new rules key, stable afterwards. |
+| IR-02 | Settings' identity editors re-sync whenever the stored name/DOB/height change (import, restore), except the field that has focus. `NumberField` takes an optional fixed id for this. |
+| IR-03 | `ensureReports` also recomputes a report when a lift's source set/workout no longer exists (completed), re-resolving the link while the score fingerprint stays content-only. Test: delete + identical re-log → same fingerprint, live link. |
+| IR-04 | New `workoutRepo.repeatReplacingDraft` deletes the draft and builds the repeat in one transaction; the list screen uses it. Test: a failing repeat leaves the draft. |
+| IR-05 | "Use plan" restores the taken patch underneath anything typed since (`Autosave.restoreSet`) when its write fails, and bumps the input revision only after success. |
+| IR-06 | Checklist row 5: delivery is best-effort; record the observed delay; fail only if nothing arrives within the hour. |
+| IR-07 | RELEASE.md gives the PowerShell command (creates the folder, calls the JBR keytool) and the cmd.exe variant. |
+
+Proof: `npx vitest run` → 210 passed (3 new); `npx tsc --noEmit -p tsconfig.json` clean. Debug APK rebuilt and placed on the Desktop. Round 8 is uninspected.

@@ -102,6 +102,13 @@ class Autosave {
     }
   }
 
+  /** Puts a taken patch back (the caller's own write failed), underneath anything typed since; no retry timer, Finish retries it. */
+  restoreSet(setId: string, patch: SetPatch): void {
+    if (Object.keys(patch).length === 0) return;
+    const newer = this.queued.get(setId);
+    this.queued.set(setId, { job: mergeJobs({ kind: 'set', patch }, newer?.job), timer: newer?.timer ?? null });
+  }
+
   /** Takes a set's queued patch without writing it (the caller folds it into its own write). */
   takeSet(setId: string): SetPatch {
     const p = this.queued.get(setId);
@@ -412,16 +419,23 @@ function SetRow({ index, set, mode, benchmark, lang, autosave, run, validity }: 
   // Whatever happened, the typed values are no longer queued, so the inputs are told
   // to show the stored values (an older autosave acknowledgement cannot do that).
   const usePlan = async () => {
+    let applied = false;
     await run(async () => {
       const typed = autosave.takeSet(set.id);
-      await workoutRepo.updateSet(db, set.id, {
-        ...typed,
-        ...(set.plannedLoadKg !== null ? { loadKg: set.plannedLoadKg } : {}),
-        ...(set.plannedReps !== null ? { reps: set.plannedReps } : {}),
-        ...(set.plannedSeconds !== null ? { seconds: set.plannedSeconds } : {}),
-      });
+      try {
+        await workoutRepo.updateSet(db, set.id, {
+          ...typed,
+          ...(set.plannedLoadKg !== null ? { loadKg: set.plannedLoadKg } : {}),
+          ...(set.plannedReps !== null ? { reps: set.plannedReps } : {}),
+          ...(set.plannedSeconds !== null ? { seconds: set.plannedSeconds } : {}),
+        });
+        applied = true;
+      } catch (e) {
+        autosave.restoreSet(set.id, typed); // the typed values stay on screen AND queued
+        throw e;
+      }
     });
-    setRevision((r) => r + 1);
+    if (applied) setRevision((r) => r + 1);
   };
 
   const removeSet = () =>

@@ -177,6 +177,12 @@ describe('workoutRepo', () => {
     expect(new Set([...page1, ...page2].map((w) => w.id)).size).toBe(3);
   });
 
+  it('a failed repeat leaves the draft it was going to replace (IR-04)', async () => {
+    const draft = await workoutRepo.createDraft(db, { localDate: '2026-09-20', tzName: 'UTC' });
+    await expect(workoutRepo.repeatReplacingDraft(db, 'no-such-workout', draft.id, { localDate: '2026-09-20', tzName: 'UTC' })).rejects.toMatchObject({ code: 'not_found' });
+    expect(await workoutRepo.get(db, draft.id)).not.toBeNull();
+  });
+
   it('repeat plans from the latest session, not the chosen one (R09)', async () => {
     const good = await workoutRepo.createDraft(db, { localDate: '2026-09-10', tzName: 'UTC' });
     const g = await workoutRepo.addEntry(db, good.id, squatId);

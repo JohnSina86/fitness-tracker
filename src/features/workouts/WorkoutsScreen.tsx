@@ -55,8 +55,7 @@ export function WorkoutsScreen() {
 
   const repeat = async (id: string) => {
     if (draft && !window.confirm(t('workout.discardDraftFirst'))) return;
-    if (draft) await workoutRepo.delete(db, draft.id);
-    const w = await workoutRepo.repeat(db, id, nowInput());
+    const w = await workoutRepo.repeatReplacingDraft(db, id, draft?.id ?? null, nowInput());
     navigate(`/workouts/${w.id}`);
   };
 

@@ -1,5 +1,5 @@
 import type { ReportResults, ReportRules } from '@/domain/report';
-import type { Calendar, LocalDate } from '@/domain/types';
+import type { Calendar, LocalDate, Sex } from '@/domain/types';
 import { newId, nowIso } from '../ids';
 import type { DbExecutor } from '../types';
 
@@ -27,6 +27,8 @@ export interface ReportInputs {
   rules: ReportRules;
   restingHrRows: Array<[LocalDate, number]>;
   bodyweightBasis: { weighIns: number; fallbackUsed: boolean };
+  /** The sex the report was computed for (TRIMP coefficients and the strength targets in `rules`). Absent in reports computed before it was recorded. */
+  sex?: Sex;
 }
 
 interface Row {

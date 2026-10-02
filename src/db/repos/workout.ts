@@ -527,6 +527,14 @@ export const workoutRepo = {
    * disagree. Sets carry only planned values; cardio carries only the planned
    * duration (never a heart rate).
    */
+  /** Discards the open draft and builds the repeat in ONE transaction: if the repeat fails, the draft is still there. */
+  async repeatReplacingDraft(db: DbExecutor, sourceWorkoutId: string, draftId: string | null, input: { localDate: LocalDate; tzName: string }): Promise<Workout> {
+    return db.tx(async (t) => {
+      if (draftId) await workoutRepo.delete(t, draftId);
+      return workoutRepo.repeat(t, sourceWorkoutId, input);
+    });
+  },
+
   async repeat(db: DbExecutor, sourceWorkoutId: string, input: { localDate: LocalDate; tzName: string }): Promise<Workout> {
     return db.tx(async (t) => {
       const src = await workoutRepo.get(t, sourceWorkoutId);

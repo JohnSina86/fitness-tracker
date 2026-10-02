@@ -11,9 +11,14 @@ Run in a terminal with the Android Studio JDK on the path (same `JAVA_HOME` as
 in `COMPAT.md`). Store the file **outside the repository** and back it up:
 losing it means you cannot update the installed app, only reinstall it.
 
-```bash
-keytool -genkeypair -v -keystore "%USERPROFILE%\keystores\fitness-tracker.jks" -alias fitness -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Fitness Tracker"
+PowerShell (the project's shell):
+
+```powershell
+New-Item -ItemType Directory -Force "$env:USERPROFILE\keystores" | Out-Null
+& "C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe" -genkeypair -v -keystore "$env:USERPROFILE\keystores\fitness-tracker.jks" -alias fitness -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Fitness Tracker"
 ```
+
+The same in cmd.exe: `mkdir "%USERPROFILE%\keystores"` then the `keytool` line with `%USERPROFILE%` in place of `$env:USERPROFILE`.
 
 `keytool` prompts for the keystore password and the key password (press Enter
 at the key-password prompt to reuse the keystore password). Use a password you

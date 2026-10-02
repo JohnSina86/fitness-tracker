@@ -8,7 +8,7 @@ import type { Db, DbExecutor } from '@/db/types';
 import { addDays, closedPeriodsBetween, type Period } from '@/domain/calendar';
 import { CALC_VERSION, POLICY } from '@/domain/policy';
 import { computeReport, rulesFromSettings, sourceFingerprint, type ReportInput, type ReportRules, type ReportWorkout } from '@/domain/report';
-import { BENCHMARKS, type LocalDate } from '@/domain/types';
+import { BENCHMARKS, type LocalDate, type Sex } from '@/domain/types';
 
 /**
  * Report lifecycle: reports exist for every closed period of every series.
@@ -73,7 +73,7 @@ async function loadInput(db: DbExecutor, profile: Profile, series: ReportSeries,
     restingHrAt,
   };
   const fingerprint = sourceFingerprint({ ...input, restingHrRows });
-  const inputs: ReportInputs = { rules, restingHrRows, bodyweightBasis: { weighIns: weighIns.length, fallbackUsed: weighIns.length === 0 && fallbackWeight !== null } };
+  const inputs: ReportInputs = { rules, restingHrRows, bodyweightBasis: { weighIns: weighIns.length, fallbackUsed: weighIns.length === 0 && fallbackWeight !== null }, sex: profile.sex };
   return { input, inputs, fingerprint };
 }
 
@@ -141,10 +141,41 @@ async function listInventory(db: DbExecutor, inventory: Array<{ series: ReportSe
  * under today's rules and gets a new rules key, which the UI shows as a break
  * in comparability rather than old numbers under an old label.
  */
-function retainedRules(existing: StoredReport, current: ReportRules): { rules: ReportRules; usable: boolean } {
-  const r = (existing.inputs as Partial<ReportInputs> | undefined)?.rules;
+function retainedRules(existing: StoredReport, current: ReportRules, sex: Sex): { rules: ReportRules; usable: boolean } {
+  const stored = existing.inputs as Partial<ReportInputs> | undefined;
+  const r = stored?.rules;
   const usable = usableRules(r);
-  return { rules: usable ? r : current, usable };
+  if (!usable) return { rules: current, usable };
+  // Sex is profile data, not a rule: a corrected sex changes the TRIMP coefficients (via the
+  // fingerprint) AND the strength targets, which are sex-specific. The retained bias and cardio
+  // target stay; the targets are those of the corrected sex. The rules key changes with them,
+  // so the trend shows the break instead of joining incomparable points.
+  const was = stored?.sex ?? sexOfTargets(r.strengthTargets);
+  if (was !== null && was !== sex) return { rules: { ...r, strengthTargets: { ...POLICY.strengthTargets[sex] } }, usable };
+  return { rules: r, usable };
+}
+
+/** For reports stored before the sex was recorded: which sex's policy targets these are, if either. */
+function sexOfTargets(targets: ReportRules['strengthTargets']): Sex | null {
+  const same = (s: Sex) => BENCHMARKS.every((b) => POLICY.strengthTargets[s][b] === targets[b]);
+  return same('M') ? 'M' : same('F') ? 'F' : null;
+}
+
+/**
+ * The report links each lift to the set it came from. The content fingerprint deliberately ignores
+ * row ids, so a source workout deleted and re-logged with identical values would leave a dead link:
+ * a missing source forces a recompute that re-resolves it.
+ */
+async function sourcesPresent(db: DbExecutor, existing: StoredReport): Promise<boolean> {
+  for (const l of existing.results.strength.lifts) {
+    if (!l.source) continue;
+    const rows = await db.query(
+      "SELECT 1 FROM set_entry s JOIN workout_exercise we ON we.id = s.workout_exercise_id JOIN workout w ON w.id = we.workout_id WHERE s.id = ? AND w.id = ? AND w.status = 'completed'",
+      [l.source.setId, l.source.workoutId],
+    );
+    if (rows.length === 0) return false;
+  }
+  return true;
 }
 
 async function ensureReportsNow(db: Db, today: LocalDate): Promise<StoredReport[]> {
@@ -154,11 +185,11 @@ async function ensureReportsNow(db: Db, today: LocalDate): Promise<StoredReport[
   const current = rulesFromSettings(profile.trainingScoreBias, profile.cardioTargetWeekly, profile.sex);
   for (const { series: s, period } of inventory) {
     const existing = await reportRepo.get(db, s.id, period.key);
-    const retained = existing ? retainedRules(existing, current) : { rules: current, usable: true };
+    const retained = existing ? retainedRules(existing, current, profile.sex) : { rules: current, usable: true };
     const { input, inputs, fingerprint } = await loadInput(db, profile, s, period, retained.rules);
     if (!existing) {
       await reportRepo.insert(db, { seriesId: s.id, results: computeReport(input), inputs, sourceFingerprint: fingerprint });
-    } else if (existing.state === 'stale' || !retained.usable || existing.sourceFingerprint !== fingerprint) {
+    } else if (existing.state === 'stale' || !retained.usable || existing.sourceFingerprint !== fingerprint || !(await sourcesPresent(db, existing))) {
       await reportRepo.recompute(db, existing, { results: computeReport(input), inputs, sourceFingerprint: fingerprint });
     }
   }

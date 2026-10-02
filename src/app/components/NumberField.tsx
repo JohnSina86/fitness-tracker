@@ -16,14 +16,17 @@ interface Props {
   decimals?: number | undefined;
   required?: boolean | undefined;
   autoFocus?: boolean | undefined;
+  /** Fixed element id (default: generated). */
+  id?: string | undefined;
 }
 
 /**
  * Text input for numbers that accepts Persian/Arabic digits and separators.
  * Keeps the raw text while editing, emits a canonical number (or null).
  */
-export function NumberField({ label, value, onChange, lang, unit, hint, error, step, min, max, decimals = 1, required, autoFocus }: Props) {
-  const id = useId();
+export function NumberField({ label, value, onChange, lang, unit, hint, error, step, min, max, decimals = 1, required, autoFocus, id: fixedId }: Props) {
+  const autoId = useId();
+  const id = fixedId ?? autoId;
   const [text, setText] = useState(() => display(value, lang, decimals));
   const [focused, setFocused] = useState(false);
 

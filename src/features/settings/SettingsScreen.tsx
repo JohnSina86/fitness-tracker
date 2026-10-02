@@ -60,6 +60,15 @@ export function SettingsScreen() {
   const [dob, setDob] = useState(profile.dob);
   const [heightCm, setHeightCm] = useState<number | null>(profile.heightCm);
   const [identityError, setIdentityError] = useState<'name' | 'dob' | 'height' | null>(null);
+  // After an import/restore the store holds another profile: the editors follow it, except a field
+  // being edited right now (its own blur/change then saves what the user typed, deliberately).
+  useEffect(() => {
+    const focused = document.activeElement?.id;
+    if (focused !== 'st-name') setName(profile.name);
+    if (focused !== 'st-dob') setDob(profile.dob);
+    if (focused !== 'st-height') setHeightCm(profile.heightCm);
+    setIdentityError(null);
+  }, [profile.name, profile.dob, profile.heightCm]);
   const today = clock.get().today();
   const saveIdentity = async (p: Parameters<typeof update>[1], field: 'name' | 'dob' | 'height') => {
     try {
@@ -125,7 +134,7 @@ export function SettingsScreen() {
           <input id="st-dob" className="cyber-input" type="date" dir="ltr" value={dob} onChange={(e) => saveDob(e.target.value)} />
           {identityError === 'dob' ? <span className="error" role="alert">{t('onboarding.errors.dob')}</span> : <span className="hint">{t('onboarding.dobHint')}</span>}
         </div>
-        <NumberField label={t('onboarding.height')} unit={t('common.cm')} lang={lang} value={heightCm} onChange={saveHeight} step={1} decimals={0} error={identityError === 'height' ? t('onboarding.errors.height') : undefined} />
+        <NumberField id="st-height" label={t('onboarding.height')} unit={t('common.cm')} lang={lang} value={heightCm} onChange={saveHeight} step={1} decimals={0} error={identityError === 'height' ? t('onboarding.errors.height') : undefined} />
         <Segmented<Sex>
           label={t('onboarding.sex')}
           value={profile.sex}

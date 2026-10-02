@@ -8,6 +8,7 @@ import { seriesRepo } from '@/db/repos/series';
 import { workoutRepo } from '@/db/repos/workout';
 import { openSqlJsDb, type SqlJsDb } from '@/db/sqljs';
 import { dataGeneration, dataLock } from '@/db/lifecycle';
+import { POLICY } from '@/domain/policy';
 import { ensureReports, recomputeAllUnderCurrentRules, relevantRestingHrRows } from './reportService';
 
 let db: SqlJsDb;
@@ -32,6 +33,37 @@ beforeEach(async () => {
 });
 
 describe('ensureReports', () => {
+  it('a corrected sex recomputes with that sex\'s strength targets, keeps the retained bias, and breaks comparability (IR-01)', async () => {
+    const [before] = await ensureReports(db, '2026-10-02');
+    expect(before!.inputs.rules.strengthTargets).toEqual(POLICY.strengthTargets.M);
+    await profileRepo.update(db, { trainingScoreBias: 0.9, sex: 'F' });
+    const [after] = await ensureReports(db, '2026-10-02');
+    expect(after!.revisionCount).toBe(1);
+    expect(after!.inputs.sex).toBe('F');
+    expect(after!.inputs.rules.strengthTargets).toEqual(POLICY.strengthTargets.F);
+    expect(after!.inputs.rules.bias).toBe(0.5); // retained, not today's 0.9
+    expect(after!.rulesKey).not.toBe(before!.rulesKey);
+    const [again] = await ensureReports(db, '2026-10-02');
+    expect(again!.revisionCount).toBe(1); // stable afterwards
+  });
+
+  it('a lift whose source workout was deleted and re-logged identically gets a live link (IR-03)', async () => {
+    const [before] = await ensureReports(db, '2026-10-02');
+    const lift = before!.results.strength.lifts.find((l) => l.benchmark === 'squat')!;
+    const old = (await workoutRepo.get(db, lift.source!.workoutId))!;
+    const exerciseId = old.entries[0]!.exerciseId;
+    const s0 = old.entries[0]!.sets[0]!;
+    await workoutRepo.delete(db, old.id);
+    const w = await workoutRepo.createDraft(db, { localDate: old.localDate, tzName: 'UTC' });
+    const e = await workoutRepo.addEntry(db, w.id, exerciseId);
+    await workoutRepo.addSet(db, e.id, { reps: s0.reps, loadKg: s0.loadKg, rpe: s0.rpe });
+    await workoutRepo.complete(db, w.id);
+    const [after] = await ensureReports(db, '2026-10-02');
+    expect(after!.sourceFingerprint).toBe(before!.sourceFingerprint); // same content
+    const src = after!.results.strength.lifts.find((l) => l.benchmark === 'squat')!.source!;
+    expect(await workoutRepo.get(db, src.workoutId)).not.toBeNull();
+  });
+
   it('creates one report per closed period and is idempotent', async () => {
     const first = await ensureReports(db, '2026-10-02');
     expect(first.map((r) => [r.periodKey, r.state])).toEqual([['g:2026-09', 'complete']]);
