@@ -9,9 +9,9 @@ Built and verified so far (see `src/`):
 - Toolchain pinned in `COMPAT.md`; debug APK builds (Gradle 8.14, JDK 21). sql.js pinned to 1.11.0 to match jeep-sqlite's bundled glue.
 - `npm test` (100 tests) and `npm run typecheck` pass; web preview exercised in EN and FA.
 
-Not built yet: backup export/import, exercises/workouts/progression UI, reports lifecycle, trends/insights, 3D hero + 2D fallback, tutorial/help, release signing.
+**Build status after the approved plan (2026-10-02, commits `e7edf76` → `58fff0c`):** backup export/import with optional AES-GCM password; exercise library with revisions; workout logger with autosave, completion gate and "repeat" with planned values; monthly report engine, lifecycle service and screen; trends with validated chart colours and descriptive insights; 3D hologram hero with 2D fallback and body-state HUD; first-run tutorial and Help page; UX audit fixes. Fonts bundled (OFL). 170 unit tests, typecheck clean, debug APK installs and starts on the API 35 emulator (native SQLite migration confirmed in logcat).
 
-Open decisions: fonts (Rajdhani, Chakra Petch, Vazirmatn) are not yet bundled pending the user's go-ahead to download them.
+Not done: release signing (needs a keystore decision), full on-device flow (onboarding on the emulator needs the native date picker), device notification delivery/reboot checks, 3D frame-time on a weak phone, 200 % zoom pass.
 
 **Reviewer focus requested:** (1) correctness and honesty of the scoring/eligibility design versus the code that exists; (2) data-integrity gaps in the schema and repos (exercise revisions, drafts, report fingerprinting); (3) the notification strategy's realism on Android; (4) the backup/import design; (5) anything in the remaining steps that will be expensive to change after the workout logger exists.
 
