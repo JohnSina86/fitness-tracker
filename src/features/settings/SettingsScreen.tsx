@@ -10,6 +10,7 @@ import type { Calendar, Language } from '@/domain/types';
 import { fmtNum } from '@/i18n/format';
 import { clock } from '@/platform/clock';
 import { permissionState, type PermissionState } from '@/platform/notifications';
+import { BackupSection } from './BackupSection';
 
 export function SettingsScreen() {
   const { t } = useTranslation();
@@ -162,6 +163,8 @@ export function SettingsScreen() {
         </div>
         <span className="hint">{t('settings.reducedMotionHint')}</span>
       </section>
+
+      <BackupSection />
 
       <section className="cyber-card quiet stack">
         <h2>{t('settings.about')}</h2>

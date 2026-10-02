@@ -104,6 +104,36 @@
     "reportBody": "Your report for {{month}} is available.",
     "denied": "Reminders are off because notifications are blocked for this app. Enable them in Android settings."
   },
+  "backup": {
+    "title": "Backup",
+    "intro": "Export everything to a file you keep (Drive, Telegram, a PC). Import replaces all data on this phone with the file's contents.",
+    "password": "Password",
+    "passwordWarning": "The file will be encrypted. If you forget the password, the backup cannot be recovered.",
+    "plaintextWarning": "Without a password the file is readable by anyone who receives it.",
+    "export": "Export",
+    "share": "Share",
+    "savedTo": "Saved to Documents/FitnessTracker/{{name}}",
+    "downloaded": "Downloaded {{name}}",
+    "import": "Import from file…",
+    "importPassword": "File password",
+    "decrypt": "Unlock",
+    "invalid": "{{name}} can't be imported:",
+    "confirmTitle": "Replace all data?",
+    "confirmBody": "{{name}} (exported {{date}}) will replace everything on this phone. A copy of the current data is saved privately first.",
+    "confirmReplace": "Replace all data",
+    "errors": {
+      "file_too_large": "The file is too large.",
+      "not_json": "The file is not a backup (not JSON).",
+      "wrong_password": "Wrong password.",
+      "decrypt_failed": "The file could not be decrypted."
+    },
+    "tables": {
+      "profile": "Profile", "resting_hr": "Resting HR entries", "checkin": "Check-ins", "exercise": "Exercises",
+      "exercise_muscle": "Exercise muscles", "exercise_revision": "Exercise revisions", "workout": "Workouts",
+      "workout_exercise": "Workout entries", "set_entry": "Sets", "cardio_entry": "Cardio entries",
+      "report_series": "Report series", "report": "Reports", "report_revision": "Report revisions"
+    }
+  },
   "home": {
     "greeting": "Hello, {{name}}",
     "placeholder": "The body model goes here.",
