@@ -305,8 +305,8 @@
     "noInsights": "Not enough logged days yet for comparisons (each group needs at least 5 days).",
     "insightsNote": "Descriptive comparisons of your own logged days; they do not establish cause.",
     "insight": {
-      "stress": "On the day after a short night (<6 h) your stress averaged {{short}} ({{ns}} days) vs {{normal}} after 7 h+ ({{nn}} days).",
-      "intake": "On the day after a short night (<6 h) your food rating averaged {{short}} ({{ns}} days) vs {{normal}} after 7 h+ ({{nn}} days).",
+      "stress": "On the day after a short night (<6 h) your stress averaged {{short}} ({{shortN}} days) vs {{normal}} after 7 h+ ({{normalN}} days).",
+      "intake": "On the day after a short night (<6 h) your food rating averaged {{short}} ({{shortN}} days) vs {{normal}} after 7 h+ ({{normalN}} days).",
       "weight": "Weight: first 7 weigh-ins averaged {{first}} kg, last 7 averaged {{last}} kg ({{delta}} kg over {{days}} days)."
     }
   },

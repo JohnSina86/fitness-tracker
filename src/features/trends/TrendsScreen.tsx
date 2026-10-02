@@ -226,10 +226,11 @@ function ChartCard({ title, children, table, tableHead, empty, lang }: { title: 
 
 function describeInsight(i: Insight, lang: Language, t: TFunction): string {
   switch (i.kind) {
+    // `ns` is reserved by i18next (namespace), so the counts use shortN / normalN.
     case 'stress_after_short_sleep':
-      return t('trends.insight.stress', { short: fmtNum(i.shortSleep.mean, lang, 1), ns: fmtNum(i.shortSleep.n, lang), normal: fmtNum(i.normalSleep.mean, lang, 1), nn: fmtNum(i.normalSleep.n, lang) });
+      return t('trends.insight.stress', { short: fmtNum(i.shortSleep.mean, lang, 1), shortN: fmtNum(i.shortSleep.n, lang), normal: fmtNum(i.normalSleep.mean, lang, 1), normalN: fmtNum(i.normalSleep.n, lang) });
     case 'intake_after_short_sleep':
-      return t('trends.insight.intake', { short: fmtNum(i.shortSleep.mean, lang, 1), ns: fmtNum(i.shortSleep.n, lang), normal: fmtNum(i.normalSleep.mean, lang, 1), nn: fmtNum(i.normalSleep.n, lang) });
+      return t('trends.insight.intake', { short: fmtNum(i.shortSleep.mean, lang, 1), shortN: fmtNum(i.shortSleep.n, lang), normal: fmtNum(i.normalSleep.mean, lang, 1), normalN: fmtNum(i.normalSleep.n, lang) });
     case 'weight_change':
       return t('trends.insight.weight', { first: fmtNum(i.firstMean, lang, 1), last: fmtNum(i.lastMean, lang, 1), days: fmtNum(i.days, lang), delta: fmtNum(i.lastMean - i.firstMean, lang, 1) });
   }

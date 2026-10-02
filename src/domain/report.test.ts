@@ -111,7 +111,7 @@ describe('rulesKey / sourceFingerprint', () => {
   });
 
   it('fingerprint depends on content, not ids or order', () => {
-    const inp = { workouts: fullMonth, weighIns: [80], fallbackWeight: null, sex: 'M' as const, dob: '1996-05-10', period: oct, restingHrRows: [['2026-09-01', 60]] as Array<[string, number]> };
+    const inp = { workouts: fullMonth, weighIns: [80], fallbackWeight: null, sex: 'M' as const, dob: '1996-05-10', period: oct, seriesStart: '2026-09-01', restingHrRows: [['2026-09-01', 60]] as Array<[string, number]> };
     const f = sourceFingerprint(inp);
     const renamed = fullMonth.map((w) => ({ ...w, id: `${w.id}-x` }));
     expect(sourceFingerprint({ ...inp, workouts: [...renamed].reverse() })).toBe(f);
@@ -119,6 +119,7 @@ describe('rulesKey / sourceFingerprint', () => {
     expect(sourceFingerprint({ ...inp, workouts: edited })).not.toBe(f);
     expect(sourceFingerprint({ ...inp, restingHrRows: [['2026-09-01', 58]] })).not.toBe(f);
     expect(sourceFingerprint({ ...inp, weighIns: [81] })).not.toBe(f);
+    expect(sourceFingerprint({ ...inp, seriesStart: '2026-10-10' })).not.toBe(f);
   });
 
   it('policy targets feed the rules', () => {

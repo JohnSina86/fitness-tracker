@@ -1,3 +1,4 @@
+import { Lock } from '@/db/lock';
 import { checkinRepo } from '@/db/repos/checkin';
 import type { Profile } from '@/db/repos/profile';
 import { restingHrRepo } from '@/db/repos/profile';
@@ -67,8 +68,24 @@ function closedPeriodsOf(series: ReportSeries, today: LocalDate): Period[] {
   return closedPeriodsBetween(series.startDate, boundary, series.calendar).filter((p) => p.start >= series.startDate || p.end >= series.startDate);
 }
 
+/**
+ * Concurrent callers (StrictMode double effects, several screens) share one
+ * run; a run that starts while another is in flight waits for it and then
+ * runs itself, so nothing is ever recomputed twice for the same change.
+ */
+const serial = new Lock();
+let inflight: Promise<StoredReport[]> | null = null;
+
 /** Brings every closed period up to date and returns all reports, newest first. */
-export async function ensureReports(db: Db, profile: Profile, today: LocalDate): Promise<StoredReport[]> {
+export function ensureReports(db: Db, profile: Profile, today: LocalDate): Promise<StoredReport[]> {
+  if (inflight) return inflight;
+  inflight = serial.run(() => ensureReportsNow(db, profile, today)).finally(() => {
+    inflight = null;
+  });
+  return inflight;
+}
+
+async function ensureReportsNow(db: Db, profile: Profile, today: LocalDate): Promise<StoredReport[]> {
   const series = await seriesRepo.all(db);
   const current = rulesFromSettings(profile.trainingScoreBias, profile.cardioTargetWeekly, profile.sex);
   for (const s of series) {
@@ -87,15 +104,17 @@ export async function ensureReports(db: Db, profile: Profile, today: LocalDate):
 }
 
 /** Explicit action: rewrite every report under today's settings (each gets a revision). */
-export async function recomputeAllUnderCurrentRules(db: Db, profile: Profile, today: LocalDate): Promise<StoredReport[]> {
-  const rules = rulesFromSettings(profile.trainingScoreBias, profile.cardioTargetWeekly, profile.sex);
-  const seriesById = new Map((await seriesRepo.all(db)).map((s) => [s.id, s]));
-  for (const existing of await reportRepo.listAll(db)) {
-    const s = seriesById.get(existing.seriesId);
-    if (!s) continue;
-    const period: Period = { calendar: existing.calendar, key: existing.periodKey, start: existing.periodStart, end: existing.periodEnd, year: 0, month: 0 };
-    const { input, inputs, fingerprint } = await loadInput(db, profile, s, period, rules);
-    await reportRepo.recompute(db, existing, { results: computeReport(input), inputs, sourceFingerprint: fingerprint });
-  }
-  return ensureReports(db, profile, today);
+export function recomputeAllUnderCurrentRules(db: Db, profile: Profile, today: LocalDate): Promise<StoredReport[]> {
+  return serial.run(async () => {
+    const rules = rulesFromSettings(profile.trainingScoreBias, profile.cardioTargetWeekly, profile.sex);
+    const seriesById = new Map((await seriesRepo.all(db)).map((s) => [s.id, s]));
+    for (const existing of await reportRepo.listAll(db)) {
+      const s = seriesById.get(existing.seriesId);
+      if (!s) continue;
+      const period: Period = { calendar: existing.calendar, key: existing.periodKey, start: existing.periodStart, end: existing.periodEnd, year: 0, month: 0 };
+      const { input, inputs, fingerprint } = await loadInput(db, profile, s, period, rules);
+      await reportRepo.recompute(db, existing, { results: computeReport(input), inputs, sourceFingerprint: fingerprint });
+    }
+    return ensureReportsNow(db, profile, today);
+  });
 }

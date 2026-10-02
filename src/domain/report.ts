@@ -95,7 +95,7 @@ export function rulesFromSettings(bias: number, cardioTargetWeekly: number, sex:
 }
 
 /** Hash of every source value that feeds the report (never ids/timestamps). */
-export function sourceFingerprint(input: Pick<ReportInput, 'workouts' | 'weighIns' | 'fallbackWeight' | 'sex' | 'dob' | 'period'> & { restingHrRows: Array<[LocalDate, number]> }): string {
+export function sourceFingerprint(input: Pick<ReportInput, 'workouts' | 'weighIns' | 'fallbackWeight' | 'sex' | 'dob' | 'period' | 'seriesStart'> & { restingHrRows: Array<[LocalDate, number]> }): string {
   const workouts = input.workouts
     .filter((w) => w.status === 'completed')
     .map((w) => ({
@@ -108,7 +108,7 @@ export function sourceFingerprint(input: Pick<ReportInput, 'workouts' | 'weighIn
       })),
     }))
     .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
-  return hashOf({ p: input.period.key, sex: input.sex, dob: input.dob, w: workouts, bw: input.weighIns, fb: input.fallbackWeight, hr: input.restingHrRows });
+  return hashOf({ p: input.period.key, ss: input.seriesStart, sex: input.sex, dob: input.dob, w: workouts, bw: input.weighIns, fb: input.fallbackWeight, hr: input.restingHrRows });
 }
 
 export function computeReport(input: ReportInput): ReportResults {
