@@ -214,3 +214,23 @@ GLB version 2 (built from the updated `tools/build_body.py`, byte-identical to t
 | I3-14 | The monthly chart is titled "… · all months" (it does not follow the range selector, by design, and says so). |
 
 Proof: `npx vitest run` → 196 passed; `npx tsc --noEmit -p tsconfig.json` clean. Next: inspection 4 (last; a REVISE there ends the loop with a residual list).
+
+## Inspection 4 (last) — 2026-10-02 (fresh Codex session, builder = Claude)
+- Runner result: `scratchpad/claudex/inspect-4/claudex-d5g5gzrp/result.json`. Fresh session `01a0fac3-6bb8-7aa0-ad7d-06a4003922c8`, CLI 0.154.0, model: CLI default, 427 s.
+- Base `e7edf76`; inspected snapshot `2abf73a` (plan SHA256 and 69 manifest hashes verified; GLB headers and generator inspected).
+- Verdict: **REVISE** — 9 findings (1 high, 7 medium, 1 low). "Core score gating and retained-rule calculations are consistent with the reviewed policy." Limitations as before.
+
+### Residual list (loop stopped per the agreed rule; host positions, no fixes made)
+| ID | Sev | Position | What it takes |
+|---|---|---|---|
+| I4-01 | high | Accept | Write the new private copy to a temp name and promote it only after the import transaction commits (a failed/crashed import keeps the previous copy). Small. |
+| I4-02 | medium | Accept | Version the editing buffer: a save acknowledgement may only replace text if no newer edit happened. Small. |
+| I4-03 | medium | Accept | On write failure, re-queue the captured patch only if the pending entry is still the same object. Small. |
+| I4-04 | medium | Accept | Cardio duration must be > 0 in the input, repository and backup spec (the DB CHECK already says so); cardio writes join the flush/validity path. Small. |
+| I4-05 | medium | Accept | Reload resting HR (and other DB-derived Settings state) after an import/restore. Small. |
+| I4-06 | medium | Accept | Same-day calendar switch when reports exist: refuse (or close the series the day before) so the writer never produces a timeline the importer rejects; test updated. Small. |
+| I4-07 | medium | Accept | Reduction rule computes from the actual load, then rounds down: 21.5 → 17.5, not 20. One line + test. |
+| I4-08 | medium | Accept | `notify_time` validated as HH:mm with 00–23 / 00–59 in the schema, the profile writer and the CHECK. Small (a migration bump is not needed before first ship). |
+| I4-09 | low | Accept | Include the "last reminder" text variant in the notification signature. Small. |
+
+All nine are accepted and individually small; none affects scoring. The fix and inspection budgets are exhausted; a further round requires the user's authorisation.
