@@ -23,7 +23,22 @@ export function CheckinScreen() {
   const db = useDb();
   const profile = useProfile();
   const lang = profile.language;
-  const today = clock.get().today();
+  // "Today" is state, not a per-render read: a screen left open across midnight (or resumed the next
+  // day) keeps showing the day being edited until nothing is dirty, then follows the new date.
+  const [today, setToday] = useState(() => clock.get().today());
+  const dirtyRef = useRef(false);
+  useEffect(() => {
+    const tick = () => {
+      const t = clock.get().today();
+      if (t !== today && !dirtyRef.current) setToday(t);
+    };
+    document.addEventListener('visibilitychange', tick);
+    const id = setInterval(tick, 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', tick);
+      clearInterval(id);
+    };
+  }, [today]);
 
   const [params, setParams] = useSearchParams();
   const dateParam = params.get('date');
@@ -79,6 +94,7 @@ export function CheckinScreen() {
   }, [fields, lastWeight, lang, t, C]);
 
   const dirty = CHECKIN_FIELDS.some((k) => fields[k] !== (saved ? saved[k] : null));
+  dirtyRef.current = dirty;
   const filled = CHECKIN_FIELDS.filter((k) => fields[k] !== null).length;
 
   const save = async (force = false) => {

@@ -137,7 +137,9 @@ function pendingImportId(text: string | null): string | null {
  * replacement committed and the pending copy is the right undo copy; anything
  * else means the import never committed and the file is stale. The decision
  * never looks at mutable data, so edits made meanwhile cannot mislead it.
- * Must be called with `dataLock` held.
+ * A read failure (not "missing") propagates: an import or restore must not
+ * proceed on a guess about which copy is current. Must be called with
+ * `dataLock` held.
  */
 async function reconcileLocked(db: DbExecutor): Promise<void> {
   const text = await store.read(SAFETY_PENDING_PATH);

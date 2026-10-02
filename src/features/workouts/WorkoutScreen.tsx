@@ -49,6 +49,8 @@ function mergeJobs(older: Job, newer: Job | undefined): Job {
 class Autosave {
   private queued = new Map<string, Queued>();
   private inflight = new Map<string, Promise<void>>();
+  /** Keys cancelled while a write was in flight: its failure (e.g. the row is gone) is neither re-queued nor reported. */
+  private cancelled = new Set<string>();
   constructor(
     private db: Db,
     private onSaved: () => Promise<void>,
@@ -89,6 +91,7 @@ class Autosave {
     try {
       await write;
     } catch (e) {
+      if (this.cancelled.delete(key)) return;
       const newer = this.queued.get(key);
       if (newer?.timer) clearTimeout(newer.timer);
       this.queued.set(key, { job: mergeJobs(p.job, newer?.job), timer: null });
@@ -108,10 +111,12 @@ class Autosave {
     return p.job.kind === 'set' ? p.job.patch : {};
   }
 
+  /** Forgets a row's queued patch (the row was deleted); an in-flight write for it may fail silently. */
   cancel(key: string): void {
     const p = this.queued.get(key);
     if (p?.timer) clearTimeout(p.timer);
     this.queued.delete(key);
+    if (this.inflight.has(key)) this.cancelled.add(key);
   }
 
   /** Forgets queued fields (their text became invalid after a valid prefix was queued), keeping the rest. Unsent changes only. */
@@ -172,6 +177,8 @@ export function WorkoutScreen() {
   // Fields whose current text cannot be stored; Finish waits for them (what the screen shows must be what is saved).
   const invalidFields = useRef(new Set<string>());
   const [invalidCount, setInvalidCount] = useState(0);
+  // While Finish runs, every input and action below is disabled so no edit can slip in between the flush and the completion.
+  const [finishing, setFinishing] = useState(false);
   const validity: Validity = useCallback((id, ok) => {
     const set = invalidFields.current;
     if (ok) set.delete(id);
@@ -243,6 +250,7 @@ export function WorkoutScreen() {
       setError(t('workout.errors.invalid_value'));
       return;
     }
+    setFinishing(true);
     try {
       // Typed values first (sets and cardio alike); a refused value keeps the workout open.
       // Edits made while the flush ran are flushed too, so nothing on screen is left unsaved.
@@ -252,6 +260,14 @@ export function WorkoutScreen() {
       }
     } catch (e) {
       if (!error) setError(describeError(e)); // the autosave already reported its own failure
+      setFinishing(false);
+      await refresh();
+      return;
+    }
+    // Inputs were disabled, but an edit that landed before the disable took effect is caught here.
+    if (invalidFields.current.size > 0 || save.size > 0) {
+      setError(t('workout.errors.invalid_value'));
+      setFinishing(false);
       await refresh();
       return;
     }
@@ -260,6 +276,7 @@ export function WorkoutScreen() {
       navigate('/workouts', { replace: true, state: { finished: true } });
     } catch (e) {
       setError(describeError(e));
+      setFinishing(false);
       await refresh();
     }
   };
@@ -278,6 +295,7 @@ export function WorkoutScreen() {
       </div>
       {w.sourceWorkoutId && <p className="hint">{t('workout.repeatedFrom')}</p>}
 
+      <fieldset disabled={finishing} className="stack" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       {w.entries.map((entry) => (
         <EntryCard key={entry.id} entry={entry} workout={w} lang={lang} dob={profile.dob} suggestion={suggestions[entry.id] ?? null} autosave={save} run={guarded} validity={validity} />
       ))}
@@ -292,14 +310,15 @@ export function WorkoutScreen() {
         <label htmlFor="wo-notes">{t('workout.notes')}</label>
         <textarea id="wo-notes" className="cyber-input" rows={2} defaultValue={w.notes ?? ''} onBlur={(e) => void workoutRepo.setNotes(db, w.id, e.target.value.trim() || null)} />
       </div>
+      </fieldset>
 
       {error && <p className="error" role="alert">{error}</p>}
 
       <div className="row">
         {isDraft && (
-          <button type="button" className="cyber-btn" disabled={!hasPerformedEntry(w) || invalidCount > 0} onClick={() => void complete()}>{t('workout.finish')}</button>
+          <button type="button" className="cyber-btn" disabled={!hasPerformedEntry(w) || invalidCount > 0 || finishing} onClick={() => void complete()}>{t('workout.finish')}</button>
         )}
-        <button type="button" className="cyber-btn ghost" onClick={() => void remove()}>{isDraft ? t('workout.discard') : t('common.delete')}</button>
+        <button type="button" className="cyber-btn ghost" disabled={finishing} onClick={() => void remove()}>{isDraft ? t('workout.discard') : t('common.delete')}</button>
       </div>
       {isDraft && !hasPerformedEntry(w) && <p className="hint">{t('workout.finishHint')}</p>}
       {isDraft && invalidCount > 0 && <p className="hint">{t('workout.invalidFieldsHint')}</p>}
@@ -326,10 +345,15 @@ function EntryCard({ entry, workout, lang, dob, suggestion, autosave, run, valid
       });
     });
 
+  // Pending edits (sets and cardio) are written first: if the store refuses the deletion
+  // (completed-workout invariant), what is on screen is still what is stored.
   const removeEntry = () =>
     run(async () => {
-      for (const s of entry.sets) autosave.cancel(s.id);
+      for (const s of entry.sets) await autosave.commit(s.id);
+      await autosave.commit(entry.id);
       await workoutRepo.removeEntry(db, entry.id);
+      for (const s of entry.sets) autosave.cancel(s.id);
+      autosave.cancel(entry.id);
     });
 
   return (
@@ -402,8 +426,9 @@ function SetRow({ index, set, mode, benchmark, lang, autosave, run, validity }: 
 
   const removeSet = () =>
     run(async () => {
-      autosave.cancel(set.id);
+      await autosave.commit(set.id); // a refused write keeps the set (and its edit) on screen
       await workoutRepo.removeSet(db, set.id);
+      autosave.cancel(set.id);
     });
 
   const toggleExcluded = () => run(() => workoutRepo.updateSet(db, set.id, { excludedFromEstimates: !set.excludedFromEstimates }).then(() => undefined));

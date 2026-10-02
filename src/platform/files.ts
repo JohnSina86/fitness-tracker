@@ -18,7 +18,14 @@ export async function writePrivateText(path: string, text: string): Promise<stri
   return r.uri;
 }
 
-/** Reads an app-private file written by `writePrivateText`; null when it does not exist. */
+/** The plugin reports a missing file by message (Android and web alike); anything else is a real read failure. */
+const isMissingFile = (e: unknown) => /does not exist|no such file|not found|ENOENT/i.test(e instanceof Error ? e.message : String(e));
+
+/**
+ * Reads an app-private file written by `writePrivateText`; null ONLY when it
+ * does not exist. Any other failure propagates: the callers (import recovery)
+ * must not mistake an unreadable file for an absent one.
+ */
 export async function readPrivateText(path: string): Promise<string | null> {
   if (!native()) {
     try {
@@ -30,8 +37,9 @@ export async function readPrivateText(path: string): Promise<string | null> {
   try {
     const r = await Filesystem.readFile({ path, directory: Directory.Data, encoding: Encoding.UTF8 });
     return typeof r.data === 'string' ? r.data : await r.data.text();
-  } catch {
-    return null;
+  } catch (e) {
+    if (isMissingFile(e)) return null;
+    throw e;
   }
 }
 

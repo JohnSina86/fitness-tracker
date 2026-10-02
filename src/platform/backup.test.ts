@@ -18,7 +18,9 @@ class MemoryStore implements PrivateStore {
   files = new Map<string, string>();
   failPromote = false;
   failWrite = false;
+  failRead = false;
   async read(path: string) {
+    if (this.failRead) throw new Error('I/O error');
     return this.files.get(path) ?? null;
   }
   async write(path: string, text: string) {
@@ -114,6 +116,25 @@ describe('performImport', () => {
 });
 
 describe('reconcileSafetyCopy (crash recovery)', () => {
+  it('I6-01: a read failure of the pending copy stops import and restore instead of guessing', async () => {
+    await performImport(db, await validatedFrom('B')); // latest = A
+    store.failPromote = true;
+    await performImport(db, await validatedFrom('C')); // pending = B (committed)
+    store.failPromote = false;
+    store.failRead = true;
+    const gen = dataGeneration.current;
+    await expect(performImport(db, await validatedFrom('D'))).rejects.toThrow('I/O error');
+    await expect(restoreSafetyCopy(db)).rejects.toThrow('I/O error');
+    expect(await profileName(db)).toBe('C');
+    expect(dataGeneration.current).toBe(gen);
+    expect(nameIn(store.files.get(PENDING)!)).toBe('B');
+    expect(nameIn(store.files.get(LATEST)!)).toBe('A');
+    store.failRead = false;
+    const v = await restoreSafetyCopy(db); // once readable, the committed pending copy B is what comes back
+    expect(v.ok).toBe(true);
+    expect(await profileName(db)).toBe('B');
+  });
+
   it('promotes a pending copy whose import id is the one that committed', async () => {
     store.failPromote = true;
     await performImport(db, await validatedFrom('B'));

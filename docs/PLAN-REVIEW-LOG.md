@@ -289,3 +289,29 @@ Proof: `npx vitest run` → 206 passed (8 new); `npx tsc --noEmit -p tsconfig.js
 - Runner result: `scratchpad/claudex/inspect-6/claudex-ghcf0bc7/result.json`, status `failed`, 228 s, Codex CLI 0.154.0 exit 1.
 - Cause (Codex stdout): "You have no credits remaining" — the OpenAI account behind the Codex CLI ran out of credits again, mid-session. Five reconnect attempts over two transports, then `turn.failed`. The prompt and snapshot (`1a0d206`, base `e7edf76`) were prepared correctly.
 - Consequence: round 6 remains **uninspected**. Not counted as approval; no other provider substituted. To run it: add credits, then re-run the same `inspect` command (fresh session).
+
+## Inspection 6 (re-run) — 2026-10-02 (fresh Codex session, builder = Claude)
+- Runner result: `scratchpad/claudex/inspect-6b/claudex-w4znjp1v/result.json`, Codex session `01a0fafd-f6ce-7a42-a6eb-4f19ea9e662e`, CLI 0.154.0, model: CLI default (not observable), 555 s. Inspected HEAD `e294c54` (code identical to `1a0d206`; plan SHA256 and all 76 manifest hashes verified by the reviewer).
+- **Runner status: `failed`** — "Changed directory/submodule needs explicit inspection: .claude/worktrees/ux-fixes/". Cause: the host created a git worktree *inside* the repository (`.claude/worktrees/`) to build the UX fixes while the review ran. The Codex turn itself completed normally (`turn.completed`), the reviewer noted the untracked directory, excluded it and confirmed "Tracked HEAD remained unchanged". Per the loop rules a failed runner result is **not** counted as a completed inspection round and never as approval; the reviewer's findings are nevertheless evidence and are acted on below. Lesson recorded: worktrees go outside the inspected checkout.
+- Reviewer verdict in the completed turn: **REVISE** — 6 findings (1 high, 5 medium). "Static review found no additional material scoring or notification defect." Limitations as before.
+
+| ID | Sev | Finding (reviewer) | Position |
+|---|---|---|---|
+| I6-01 | high | `readPrivateText` turns every native read error into "missing"; a transient read failure during restore makes reconciliation pick the older copy, and the following import promotes the right one and then overwrites it. | Accept |
+| I6-02 | medium | Removing an exercise cancels its set keys only; a cardio patch queued under the entry id is retried against the deleted row and Finish can never complete. | Accept |
+| I6-03 | medium | Remove-set/remove-exercise discard the queued patch before the store accepts the deletion; a refused deletion (completed workout) leaves the typed value on screen with nothing to save it. | Accept |
+| I6-04 | medium | Finish checks validity only before the flush; an invalid edit typed during the flush withdraws its patch and completion proceeds. | Accept |
+| I6-05 | medium | Onboarding promises name/DOB/height/sex are editable in Settings; they are not. | Accept — already fixed in the UX round (same finding as the ux-laws audit's Fail) |
+| I6-06 | medium | Check-in reads "today" at render time; a screen left open across midnight loses its first edit to the new day's load. | Accept |
+
+### Fix round 7 — 2026-10-02 (host = builder; **uninspected**)
+| ID | Action taken |
+|---|---|
+| I6-01 | `readPrivateText` returns null only for the plugin's "does not exist" family of errors and rethrows anything else; recovery (`reconcileLocked`) therefore propagates a real read failure, so `performImport` and `restoreSafetyCopy` refuse to proceed until the pending copy can be read. Fault-injection test: an unreadable pending copy blocks import and restore, changes nothing, and the committed copy is restored once readable. |
+| I6-02 | `Autosave.cancel` remembers a key whose write is in flight; that write's failure is neither re-queued nor reported. `removeEntry` retires the cardio key (entry id) as well as the set keys. |
+| I6-03 | `removeSet` / `removeEntry` first commit the row's queued patches (a refused write keeps the row and its edit on screen), then delete, then cancel the keys. |
+| I6-04 | Finish enters a `finishing` state: every input and action inside the logger is in a disabled `<fieldset>` and Finish/Discard are disabled until completion settles; after the flush, validity and the queue are re-checked before `complete`. |
+| I6-05 | Fixed in the UX round (Settings › Profile editors); a note under the fields states that existing reports keep the inputs they were computed with (Recompute applies the change to them). |
+| I6-06 | Check-in holds "today" in state and follows a date change (resume, or a 60 s tick) only when nothing is dirty; the editing buffer is never replaced under an unsaved edit. |
+
+Proof: `npx vitest run` → 207 passed; `npx tsc --noEmit -p tsconfig.json` clean. Merged into `main` together with the UX fixes; debug APK rebuilt. Rounds UX and 7 are uninspected (budget exhausted; a further round needs the user's authorisation and a clean checkout).

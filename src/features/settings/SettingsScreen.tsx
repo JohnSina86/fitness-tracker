@@ -136,6 +136,7 @@ export function SettingsScreen() {
             { value: 'F', label: t('onboarding.female') },
           ]}
         />
+        <p className="hint">{t('settings.rulesNote')}</p>
         <Segmented<Language>
           label={t('onboarding.language')}
           value={profile.language}
