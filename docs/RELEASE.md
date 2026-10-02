@@ -5,6 +5,19 @@ about it (file, alias, passwords) is committed: `.gitignore` excludes
 `*.keystore`, `*.jks` and `keystore.properties`, and the build reads them only
 from the untracked `android/keystore.properties`.
 
+## Current keystore (created 2026-10-02)
+
+Created by the coding agent with the owner's explicit approval, using a random 32-character
+password that was never printed. It lives in two places only, both outside version control:
+
+- the keystore: `C:\Users\sina8\keystores\fitness-tracker.jks` (alias `fitness`, RSA 4096, CN=Fitness Tracker, valid 10000 days)
+- the password: inside the untracked `android/keystore.properties`
+
+**Back up both files together** (for example to a password manager or an encrypted drive).
+Losing either means no update can ever be installed over the released app; it would have to be
+uninstalled (losing its data unless exported first). Steps 1–2 below describe how it was made,
+for a future machine or a new key.
+
 ## 1. Create the keystore once (you run this; the passwords are yours alone)
 
 Run in a terminal with the Android Studio JDK on the path (same `JAVA_HOME` as
