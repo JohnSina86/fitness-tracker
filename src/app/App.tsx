@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createHashRouter, Navigate, Outlet, RouterProvider, useNavigate } from 'react-router';
 import { DbProvider, useDb } from './db';
@@ -6,7 +6,9 @@ import { useProfile, useProfileStore } from './profileStore';
 import { Shell } from './Shell';
 import { CheckinScreen } from '@/features/checkin/CheckinScreen';
 import { ExerciseLibraryScreen } from '@/features/exercises/ExerciseLibraryScreen';
+import { HelpScreen } from '@/features/help/HelpScreen';
 import { HomeScreen } from '@/features/home/HomeScreen';
+import { Tutorial } from '@/features/tutorial/Tutorial';
 import { WorkoutScreen } from '@/features/workouts/WorkoutScreen';
 import { WorkoutsScreen } from '@/features/workouts/WorkoutsScreen';
 import { listenForTaps, reconcileNotifications } from '@/platform/notifications';
@@ -47,11 +49,19 @@ function NotificationSync() {
 
 function RequireProfile() {
   const profile = useProfileStore((s) => s.profile);
+  const [replay, setReplay] = useState(false);
+  useEffect(() => {
+    const on = () => setReplay(true);
+    window.addEventListener('ft:replay-tutorial', on);
+    return () => window.removeEventListener('ft:replay-tutorial', on);
+  }, []);
   if (!profile) return <Navigate to="/onboarding" replace />;
+  const showTutorial = !profile.tutorialSeen || replay;
   return (
     <>
       <NotificationSync />
       <Shell />
+      {showTutorial && <Tutorial onDone={() => setReplay(false)} />}
     </>
   );
 }
@@ -83,6 +93,7 @@ const router = createHashRouter([
           { path: '/trends', element: <TrendsScreen /> },
           { path: '/report', element: <ReportScreen /> },
           { path: '/settings', element: <SettingsScreen /> },
+          { path: '/help', element: <HelpScreen /> },
           { path: '*', element: <Navigate to="/" replace /> },
         ],
       },

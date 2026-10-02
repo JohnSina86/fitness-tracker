@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { NumberField } from '@/app/components/NumberField';
 import { Segmented } from '@/app/components/Segmented';
 import { useDb } from '@/app/db';
@@ -184,6 +185,10 @@ export function SettingsScreen() {
       <section className="cyber-card quiet stack">
         <h2>{t('settings.about')}</h2>
         <p>{t('settings.aboutStorage')}</p>
+        <div className="row">
+          <Link className="cyber-btn ghost" to="/help">{t('help.title')}</Link>
+          <button type="button" className="cyber-btn ghost" onClick={() => window.dispatchEvent(new Event('ft:replay-tutorial'))}>{t('settings.replayTutorial')}</button>
+        </div>
       </section>
     </div>
   );

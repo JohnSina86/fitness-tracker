@@ -230,6 +230,20 @@ html[dir="rtl"] .table th { letter-spacing: 0; text-transform: none; }
 .hud dd { margin: 0; font-size: 0.9375rem; }
 html[dir="rtl"] .hud dt { letter-spacing: 0; text-transform: none; }
 
+/* Help entry point + tutorial overlay */
+.help-fab {
+  position: fixed; top: calc(12px + env(safe-area-inset-top)); inset-inline-end: 12px; z-index: 11;
+  display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px;
+  color: var(--ui-text); background: var(--ui-surface); border: 1px solid var(--ui-border); text-decoration: none;
+  font: 700 1.125rem var(--ui-font-display);
+}
+.help-fab[aria-current="page"] { background: var(--ui-accent); color: var(--ui-on-accent); }
+.tutorial { position: fixed; inset: 0; z-index: 20; background: rgba(12, 12, 14, 0.92); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.tutorial-card { width: min(100%, 520px); max-height: 90vh; overflow: auto; }
+.formula { font-family: ui-monospace, "Chakra Petch", monospace; color: var(--ui-text); background: var(--ui-surface-2); padding: 8px 12px; margin: 0 0 8px; }
+.formula + .formula { margin-top: -4px; }
+ol { padding-inline-start: 1.25rem; }
+
 /* Bottom tab bar */
 .tabbar {
   position: fixed; inset-inline: 0; bottom: 0; z-index: 10;

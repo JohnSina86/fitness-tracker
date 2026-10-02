@@ -62,6 +62,7 @@
     "recomputeConfirm": "Rewrite every past report using today's bias and targets? Previous values are kept as revisions.",
     "saved": "Saved",
     "about": "About",
+    "replayTutorial": "Replay the tutorial",
     "aboutStorage": "All data is stored on this phone. Android may include app data in Google backup; use Export for a backup you control."
   },
   "checkin": {
@@ -331,6 +332,129 @@
     "waterDetail": "mean {{mean}} L over {{n}} days",
     "intake": "Food",
     "intakeDetail": "mean {{mean}} / 10 over {{n}} days"
+  },
+  "tutorial": {
+    "progress": "{{n}} of {{total}}",
+    "skip": "Skip",
+    "finish": "Done",
+    "moreInHelp": "Everything here, with the formulas, is in Help (the ? button).",
+    "steps": {
+      "checkin": [
+        "Once a day, log last night's sleep and nap, this morning's weight, and yesterday's water, stress and food.",
+        "Food is a 1–10 rating relative to your normal (5 = normal), not calories. Every field is optional: what you skip stays blank, it is never guessed.",
+        "A reminder arrives around the time you set in Settings; it stops once today's check-in is complete."
+      ],
+      "workouts": [
+        "There is no preset exercise list. Add exercises as you train; the app remembers them.",
+        "Each exercise has a tracking mode (weight × reps, per hand, bodyweight, assisted, timed hold, or cardio) and the muscles it works.",
+        "Rate working sets with RPE: 10 = nothing left, 9 ≈ 1 rep left, 8 ≈ 2 left. Only working sets at RPE 7+ feed estimates."
+      ],
+      "suggestions": [
+        "'Repeat' makes a copy of a past workout with planned values. Missed reps → lighter; all sets at the top of the range → heavier; easy → heavier; hard → repeat; otherwise one more rep.",
+        "Planned values appear as placeholders. Nothing counts until you type what you actually did, or tap the arrow to accept the plan.",
+        "Cardio is never pre-filled with a heart rate."
+      ],
+      "report": [
+        "A month's report opens on the 1st of the next month and stays in history. No scores mid-month.",
+        "Scores need 2 workout days in every counted week (a week with 4+ days in the month). Otherwise you see consistency and raw lifts, but no score.",
+        "Strength, cardio load and consistency are separate. The Training Score is a composite weighted by the bias you choose; it is withheld when a part has no data."
+      ],
+      "body": [
+        "The body glows where you logged working sets in the last 7 days (brighter = more sets, fading over ~3 days). It shows logged training, not recovery.",
+        "Irregular or short sleep adds a glitch; high stress adds a red pulse. Both switch on only after 4 of the last 7 days are logged.",
+        "Tap a muscle for its numbers. Settings → Reduce motion turns the effects off."
+      ]
+    }
+  },
+  "help": {
+    "title": "Help & how it works",
+    "intro": "What the app measures, how each number is computed, and what it does not claim.",
+    "topics": {
+      "checkin": {
+        "title": "Daily check-in",
+        "body": [
+          "Each field has its own observation period: sleep and nap refer to last night, weight to this morning, water, stress and food to yesterday.",
+          "Food is a relative rating (1 = far less than your normal, 5 = normal, 10 = far more), not calories.",
+          "Values are stored as entered; unusual values ask for confirmation but are allowed. You can edit any past day."
+        ]
+      },
+      "workouts": {
+        "title": "Workouts",
+        "body": [
+          "Exercises are yours: create them with a name, a tracking mode, equipment and the muscles they work. Editing muscles, mode or benchmark later creates a new revision; past workouts keep the old one.",
+          "Only barbell weight × reps exercises can be a benchmark lift (squat, bench, deadlift, overhead press); those feed the strength report.",
+          "A workout is 'performed' when at least one working set has reps and load (or seconds), or a cardio entry has a duration. Planned-only sets never count."
+        ]
+      },
+      "suggestions": {
+        "title": "Next-session suggestions",
+        "body": [
+          "'Repeat' copies a workout and plans each exercise from its last performed working sets using the rules in the Formulas section.",
+          "Suggestions are planned values; you can override every one. A recorded 0 reps is a failed attempt and counts as missed reps."
+        ]
+      },
+      "report": {
+        "title": "Monthly report",
+        "body": [
+          "Reports exist only for finished months and are computed from the workouts, weigh-ins and resting heart rate of that month.",
+          "Each report remembers the rules it was computed with (bias, targets, version). Changing settings never rewrites history; a line on the Trends chart breaks where rules differ.",
+          "Editing a past workout or importing a backup makes the affected report recompute under its own rules, keeping the previous values as a revision."
+        ]
+      },
+      "body": {
+        "title": "Body model",
+        "body": [
+          "Glow = effective working sets in the last 7 days per muscle (primary muscles count 1, secondary 0.5, decaying with age), against a fixed reference, not relative to other muscles.",
+          "Sleep effect = shortfall below the target plus night-to-night variability; stress effect = the 7-day mean. Both need at least 4 logged days.",
+          "It visualises what you logged. It does not measure recovery, soreness or readiness."
+        ]
+      }
+    },
+    "formulas": {
+      "title": "Formulas",
+      "version": "Calculation rules version {{v}}. Reports record the version they used.",
+      "e1rm": "Estimated 1RM",
+      "e1rmBody": "Uses working sets at RPE {{minRpe}}+ with reps + RIR ≤ {{maxReps}}. A single at RPE 10 is a tested max and takes precedence over estimates. The best value per lift per month is reported.",
+      "trimp": "Cardio load (Banister TRIMP)",
+      "trimpBody": "a, b = {{ma}}, {{mb}} for men and {{fa}}, {{fb}} for women. HRmax is estimated as {{i}} − {{s}} × age (Tanaka), a population estimate. HRrest is the value in Settings effective on the session date. An average above the estimated max is flagged and capped. TRIMP is training load, not aerobic capacity.",
+      "strength": "Strength index",
+      "strengthBody": "Per lift: index = 100 × (e1RM ÷ bodyweight) ÷ target, capped at 100. The index is the mean over the benchmark lifts trained, needs at least {{min}} lifts, and uses the month's mean weigh-in ({{weighIns}}+ weigh-ins for normal confidence). The targets below are app targets, not population norms.",
+      "cardio": "Cardio load index",
+      "cardioBody": "100 × (mean weekly TRIMP over counted weeks) ÷ target, capped. The default target is {{target}} and is a product choice you can change in Settings.",
+      "eligibility": "Eligibility and consistency",
+      "eligibilityBody": "Weeks start Saturday (Jalali) or Monday (Gregorian). A week counts if at least {{days}} of its days are in the month; only in-month days are used. Scores are produced only if every counted week has at least {{workouts}} performed workout days.",
+      "score": "Training Score",
+      "scoreBody": "b is your bias (Settings). The score is only computed when every part with positive weight has data, and is clamped to 0–100.",
+      "progression": "Progression rules (first match wins)",
+      "progressionRules": [
+        "Any working set below the rep minimum → reduce load by max(one step, 5%), rounded down to the step.",
+        "Every set at the rep maximum and max RPE ≤ 8.5 → add one step, reset reps to the minimum.",
+        "Max RPE ≤ 7 → add one step (bodyweight: one more rep).",
+        "Max RPE ≥ 9.5 → repeat.",
+        "Otherwise → one more rep, up to the maximum."
+      ],
+      "progressionBody": "Reduction = {{frac}}% or one step, whichever is larger. 'Easy' = RPE {{easy}} or below, 'top of range' needs RPE ≤ {{top}}, 'hard' = RPE {{hard}}+. Assisted exercises run in reverse (less assistance is harder); holds add 5 s.",
+      "body": "Body model",
+      "bodyBody": "Window {{window}} days, decay e^(−age/{{decay}}), full brightness at {{full}} effective sets. Sleep and stress effects need {{nights}} logged days; the sleep target is {{target}} h."
+    },
+    "glossary": {
+      "title": "Glossary",
+      "rpe": { "term": "RPE", "def": "Rating of perceived exertion, 6–10: how close a set was to failure." },
+      "rir": { "term": "RIR", "def": "Reps in reserve = 10 − RPE." },
+      "e1rm": { "term": "e1RM", "def": "Estimated one-repetition maximum from a set's load, reps and RPE." },
+      "trimp": { "term": "TRIMP", "def": "Training impulse: duration × heart-rate intensity, a measure of load." },
+      "consistency": { "term": "Consistency", "def": "Counted weeks with at least 2 performed workout days." },
+      "series": { "term": "Report series", "def": "A run of months under one calendar; switching calendars starts a new series." }
+    },
+    "privacy": {
+      "title": "Data & privacy",
+      "body": [
+        "All data lives in a database on this phone. The app makes no network requests.",
+        "Android may include the app's data in Google backup unless you disable it for this app in Android settings.",
+        "Export writes everything to a JSON file you control; an optional password encrypts it (AES-256-GCM). A forgotten password cannot be recovered.",
+        "Import replaces all data after validating the whole file; a private copy of the current data is saved first. Imported reports are recomputed."
+      ]
+    }
   },
   "home": {
     "greeting": "Hello, {{name}}",

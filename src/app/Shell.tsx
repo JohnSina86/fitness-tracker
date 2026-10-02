@@ -14,6 +14,7 @@ export function Shell() {
   const { t } = useTranslation();
   return (
     <>
+      <NavLink to="/help" className="help-fab" aria-label={t('help.title')} title={t('help.title')}>?</NavLink>
       <main>
         <Outlet />
       </main>
