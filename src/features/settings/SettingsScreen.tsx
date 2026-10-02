@@ -157,8 +157,8 @@ export function SettingsScreen() {
 
       <section className="cyber-card quiet stack">
         <h2>{t('settings.notifications')}</h2>
-        <div className="row">
-          <input id="notify" type="checkbox" checked={profile.notifyEnabled} onChange={(e) => void patch({ notifyEnabled: e.target.checked })} style={{ width: 24, height: 24 }} />
+        <div className="row check-row">
+          <input id="notify" type="checkbox" checked={profile.notifyEnabled} onChange={(e) => void patch({ notifyEnabled: e.target.checked })} />
           <label htmlFor="notify">{t('settings.notifyEnabled')}</label>
         </div>
         {profile.notifyEnabled && perm === 'denied' && (
@@ -173,8 +173,8 @@ export function SettingsScreen() {
 
       <section className="cyber-card quiet stack">
         <h2>{t('settings.display')}</h2>
-        <div className="row">
-          <input id="motion" type="checkbox" checked={profile.reducedMotion} onChange={(e) => void patch({ reducedMotion: e.target.checked })} style={{ width: 24, height: 24 }} />
+        <div className="row check-row">
+          <input id="motion" type="checkbox" checked={profile.reducedMotion} onChange={(e) => void patch({ reducedMotion: e.target.checked })} />
           <label htmlFor="motion">{t('settings.reducedMotion')}</label>
         </div>
         <span className="hint">{t('settings.reducedMotionHint')}</span>

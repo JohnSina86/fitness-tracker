@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useDb } from '@/app/db';
 import { useProfile } from '@/app/profileStore';
 import { workoutRepo, type Workout, type WorkoutSummary } from '@/db/repos/workout';
@@ -16,6 +16,14 @@ export function WorkoutsScreen() {
   const lang = profile.language;
   const [draft, setDraft] = useState<Workout | null>(null);
   const [history, setHistory] = useState<WorkoutSummary[]>([]);
+  const location = useLocation();
+  const [finished, setFinished] = useState<boolean>(() => Boolean((location.state as { finished?: boolean } | null)?.finished));
+  useEffect(() => {
+    if (!finished) return;
+    window.history.replaceState({}, '');
+    const id = setTimeout(() => setFinished(false), 4000);
+    return () => clearTimeout(id);
+  }, [finished]);
 
   const refresh = useCallback(async () => {
     const [d, h] = await Promise.all([workoutRepo.getDraft(db), workoutRepo.listCompleted(db, { limit: 50 })]);
@@ -44,6 +52,7 @@ export function WorkoutsScreen() {
   return (
     <div className="screen stack">
       <h1>{t('workout.title')}</h1>
+      <div aria-live="polite" role="status">{finished && <p className="cyber-card quiet" style={{ color: 'var(--ui-text)' }}>{t('workout.finishedToast')}</p>}</div>
 
       {draft ? (
         <section className="cyber-card stack">

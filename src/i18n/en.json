@@ -217,6 +217,8 @@
     "addSet": "Add set",
     "removeSet": "Remove set",
     "usePlan": "Use planned values",
+    "usePlanShort": "plan",
+    "finishedToast": "Workout saved. It now counts for this month's consistency and estimates.",
     "setType": "Type",
     "setTypes": { "working": "Working", "warmup": "Warm-up", "drop": "Drop", "backoff": "Back-off" },
     "reps": "Reps",

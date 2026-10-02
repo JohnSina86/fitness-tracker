@@ -56,10 +56,10 @@ export function ExerciseLibraryScreen() {
             <input className="cyber-input" placeholder={t('exercise.search')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t('exercise.search')} />
             <button type="button" className="cyber-btn" onClick={() => setEditing('new')}>{t('exercise.new')}</button>
           </div>
-          <label className="row" style={{ textTransform: 'none', letterSpacing: 0 }}>
-            <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} style={{ width: 24, height: 24 }} />
-            {t('exercise.showArchived')}
-          </label>
+          <div className="row check-row">
+            <input id="ex-archived" type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
+            <label htmlFor="ex-archived" style={{ textTransform: 'none', letterSpacing: 0 }}>{t('exercise.showArchived')}</label>
+          </div>
           {items.length === 0 && <p className="muted">{query ? t('exercise.noMatch') : t('exercise.empty')}</p>}
           <ul className="list">
             {items.map((ex) => (

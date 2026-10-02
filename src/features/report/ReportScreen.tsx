@@ -61,7 +61,7 @@ function ReportCard({ report, previous, lang }: { report: StoredReport; previous
       <p>{t('report.weeksMet', { met: fmtNum(el.metWeeks, lang), total: fmtNum(el.countedWeeks, lang) })}</p>
       <div className="row">
         {el.weeks.filter((w) => w.counted).map((w) => (
-          <span key={w.weekStart} className={`chip ${w.met ? 'secondary' : ''}`} title={w.inMonthStart}>
+          <span key={w.weekStart} className={`tag ${w.met ? 'met' : ''}`} title={w.inMonthStart}>
             {fmtDate(w.inMonthStart, report.calendar, lang, 'd MMM')}: {fmtNum(w.workoutDays, lang)}
           </span>
         ))}

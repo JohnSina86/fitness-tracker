@@ -69,7 +69,7 @@ export function WorkoutScreen() {
     setError(null);
     try {
       await workoutRepo.complete(db, w.id);
-      navigate('/workouts', { replace: true });
+      navigate('/workouts', { replace: true, state: { finished: true } });
     } catch (e) {
       setError(e instanceof WorkoutError ? t(`workout.errors.${e.code}`) : String(e));
     }
@@ -218,7 +218,7 @@ function SetRow({ index, set, mode, lang, onChange }: { index: number; set: SetE
         {RPE_VALUES.map((r) => <option key={r} value={r}>{lang === 'fa' ? toPersianDigits(r) : r}</option>)}
       </select>
       <div className="row">
-        {hasPlan && !performed && <button type="button" className="cyber-btn ghost small" onClick={() => void usePlan()} title={t('workout.usePlan')}>⤓</button>}
+        {hasPlan && !performed && <button type="button" className="cyber-btn ghost small" onClick={() => void usePlan()} aria-label={t('workout.usePlan')}>↓ {t('workout.usePlanShort')}</button>}
         <button type="button" className="cyber-btn ghost small" aria-label={t('workout.removeSet')} onClick={() => void workoutRepo.removeSet(db, set.id).then(onChange)}>✕</button>
       </div>
     </div>
