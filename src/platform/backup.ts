@@ -3,6 +3,7 @@ import { FilePicker } from '@capawesome/capacitor-file-picker';
 import { exportAll } from '@/db/backup/exportData';
 import { importAll, validateBackup, type Validation } from '@/db/backup/importData';
 import { BACKUP_MAX_BYTES } from '@/db/backup/schema';
+import { dataLock } from '@/db/lifecycle';
 import type { Db } from '@/db/types';
 import { decryptText, encryptText, fromBase64, isEncryptedEnvelope, WrongPasswordError, type EncryptedEnvelope } from './crypto';
 import { shareText, stamp, writeDocumentText, writePrivateText } from './files';
@@ -88,9 +89,12 @@ export async function inspectBackup(text: string, password: string | null): Prom
 /**
  * Replaces all data with the validated backup. A copy of the current data is
  * written to app-private storage first, so a mistaken import is recoverable.
+ * Runs under the shared data lock so no report run can straddle the swap.
  */
-export async function performImport(db: Db, validation: Extract<Validation, { ok: true }>): Promise<void> {
-  const current = await exportAll(db);
-  await writePrivateText(`safety/pre-import-${stamp()}.json`, JSON.stringify(current));
-  await importAll(db, validation.envelope);
+export function performImport(db: Db, validation: Extract<Validation, { ok: true }>): Promise<void> {
+  return dataLock.run(async () => {
+    const current = await exportAll(db);
+    await writePrivateText(`safety/pre-import-${stamp()}.json`, JSON.stringify(current));
+    await importAll(db, validation.envelope);
+  });
 }

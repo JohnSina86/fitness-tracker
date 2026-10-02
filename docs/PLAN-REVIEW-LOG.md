@@ -101,3 +101,38 @@ Rejected: none. Next: round 5 (last allowed) with `--resume`.
 ## Build phase
 - Builder: Claude (host). Pre-build commit: see git log ("Review fixes" milestone on top of 8e28351).
 - Final inspection: fresh Codex `inspect` session after the build, with the pre-build commit and builder identity.
+
+## Inspection 1 — 2026-10-02 (fresh Codex session, builder = Claude)
+- Runner result: `scratchpad/claudex/inspect-1/claudex-gqxla0l1/result.json`. Fresh session `01a0fa72-a690-7653-b29c-57094e648dba`, CLI 0.154.0, model: CLI default (not reported by the CLI), 389 s.
+- Base (pre-build) commit `e7edf76`; inspected snapshot `190fb9c` (plan SHA256 verified by the inspector, 53 manifest file hashes matched).
+- Verdict: **REVISE** — "Material defects remain in backup restoration, report integrity, eligibility enforcement, workout persistence, and platform behavior." 22 findings (4 high, 17 medium, 1 low).
+- Inspector limitations: static review only; test counts and builds not independently run; device delivery, clock change, visual layout, zoom, accessibility interaction and graphics performance unverified.
+
+### Dispositions (host)
+| ID | Sev | Disposition | Action |
+|---|---|---|---|
+| R01 | high | Accept | `importAll` inserts workouts with `source_workout_id = NULL` and links them afterwards (export orders by id; a repeat can sort before its source). Test: repeated workout exported with the child first, imported into a fresh DB. |
+| R02 | high | Accept | Column specs gained `date` (real `YYYY-MM-DD`), `json` (`muscles_json` must be `[muscle, role][]` over the 17 keys; report `inputs_json`/`results_json` must be objects), enums on `exercise_revision`, `step` for RPE. Every table must be present; `profile` must have exactly one row. Unusable retained rules are handled in the lifecycle (R07). Tests. |
+| R03 | medium | Accept | Import's cross-row check resolves each entry's revision and applies `isPerformedSet` / `isPerformedCardio`; a set row on a cardio entry or a cardio row on a lift entry is rejected. Tests. |
+| R04 | high | Accept | New `src/db/lifecycle.ts` exports one `dataLock`; `ensureReports`, `recomputeAllUnderCurrentRules` and `performImport` all run under it, so a report run and an import cannot interleave. Test: a report run started while an import holds the lock does not finish until it is released. |
+| R05 | high | Accept | `computeReport` now withholds strength and cardio components and per-lift indices (`index: null`) when the month is not eligible; raw e1RM, ratios, sessions and consistency stay. Trends reads the component status, so it follows. Test. |
+| R06 | medium | Accept | Trends loads reports through `ensureReports` (missing → computed, stale/edited → recomputed) and drops anything still `stale`. |
+| R07 | medium | Accept | `strengthComponent` takes `targets` explicitly and the report passes the retained ones. A stored report whose retained rules are unusable or carry a different `calcVersion` is recomputed under current rules (new rules key → visible comparability break) instead of old numbers under an old label. Tests. |
+| R08 | medium | Accept | One ranking (`isBetterEstimate` in `e1rm.ts`: tested beats estimated, then higher value) used by `bestOneRm`, `strengthComponent` and Trends. Kept the user's "tested single is ground truth" decision; flagged to the user that it can hide a later, higher estimate. Test. |
+| R09 | medium | Accept | `repeat` takes exercise structure and set counts from the chosen workout but plans from `lastSession` (the latest completed session, the same one the logger's suggestion uses). Test with a later failed session. |
+| R10 | medium | Accept | `lastSession` joins the revision, returns `mode`, and keeps only performed sets; callers skip the suggestion when the mode differs. Test. |
+| R11 | medium | Accept | `SetAutosave` manages pending set writes centrally: merged per set, flushed before Finish, folded into "use plan", cancelled on set/entry removal, flushed detached on unmount, failures shown in the error line. |
+| R12 | medium | Accept | `assertCompletedInvariant` runs at the end of `removeSet`, `removeEntry`, `updateSet` and `setCardio`; a completed workout that would lose its last performed entry throws `nothing_performed` and the transaction rolls back. Test. |
+| R13 | medium | Accept | Repositories validate values with the same column specs as the backup validator (`checkValue`/`columnSpec` exported from `schema.ts`); `WorkoutError('invalid_value')`. `NumInput` has an `integer` mode, marks disallowed values `aria-invalid` and never sends them. Tests. |
+| R14 | medium | Accept | Each lift estimate carries its source set (workout, set id, date, load × reps @ RPE); the report shows it with a link to the workout; the set row of a benchmark lift has an "est ✓ / est ✕" toggle writing `excluded_from_estimates` (fingerprint change → recompute on next open). Test. |
+| R15 | medium | Accept | `CardioEditor` computes `hrFlag` from Tanaka HRmax at the workout date and shows a note; the report shows the flagged-session count. |
+| R16 | medium | Accept | `relevantRestingHrRows`: the row in effect at period start plus rows effective inside the period; a later update no longer revises past months. Tests. |
+| R17 | medium | Accept | Password used exactly as typed (no trim); the encrypted/plaintext notice derives from the same value. |
+| R18 | medium | Accept | Confirmed in drei source (`api.fallback = true` stops sampling): the first `onFallback` now hands over to 2D. |
+| R19 | medium | Accept | Home combines the app setting with `prefers-reduced-motion` in JS; an `active` prop (IntersectionObserver + `visibilitychange`) sets `frameloop="never"` and stops auto-rotation while off screen or hidden. |
+| R20 | medium | Accept as documented limitation | Confirmed in the pinned plugin: `isTriggered()` = time elapsed, `getPending` excludes triggered one-shots, and the reboot receiver skips them, so a reminder whose time passes while the phone is off is lost; the app has no process to catch it up. Policy made explicit in the Settings hint (EN/FA) and in the device checklist (row 7). A native patch of the plugin is out of scope for this build. |
+| R21 | medium | Accept | `rollingMeanByDate` averages over a 7-calendar-day window (weekly check-ins no longer share a window). Tests. |
+| R22 | low | Accept | Help section links are buttons calling `scrollIntoView`; no bare hash navigation under the hash router. |
+| R23 | user | Accept (user-reported, 2026-10-02: "the 3D assets look alien") | Screenshot confirmed detached translucent ellipsoids with no silhouette. The frame is now a connected figure of capsules (head, neck, torso, pelvis, shoulders, arms, hands, thighs, shins, feet) drawn as a depth-writing dark shell under a faint wireframe, so far-side regions are occluded and the body has a silhouette; untrained regions are faint outlines (shader rim 0.22 → glow 1.0). 2D map unchanged (it projects the same parts). To be confirmed by the user against the new screenshot. |
+
+Rejected: none. Proof after fixes: `npx vitest run` → 185 passed (was 170); `npx tsc --noEmit -p tsconfig.json` clean. Next: Inspection 2 (fresh session, same base `e7edf76`), the last in the inspection budget.

@@ -87,10 +87,20 @@ function daysBetween(a: LocalDate, b: LocalDate): number {
   return Math.round((p(b) - p(a)) / 86_400_000);
 }
 
-/** Trailing rolling mean over `window` records that have a value; null where fewer than `minCount`. */
-export function rollingMean(values: Array<number | null>, window: number, minCount: number): Array<number | null> {
-  return values.map((_, i) => {
-    const slice = values.slice(Math.max(0, i - window + 1), i + 1).filter((v): v is number => v !== null);
-    return slice.length >= minCount ? mean(slice) : null;
+/**
+ * Trailing rolling mean over a calendar window: for each point, the mean of the
+ * non-null values dated within the `windowDays` days ending on that point's
+ * date (so "7-day average" means seven days, not seven records). Null where
+ * fewer than `minCount` values fall in the window. Points must be date-sorted.
+ */
+export function rollingMeanByDate(points: Array<{ date: LocalDate; value: number | null }>, windowDays: number, minCount: number): Array<number | null> {
+  return points.map((p, i) => {
+    const inWindow: number[] = [];
+    for (let j = i; j >= 0; j--) {
+      const q = points[j]!;
+      if (daysBetween(q.date, p.date) >= windowDays) break;
+      if (q.value !== null) inWindow.push(q.value);
+    }
+    return inWindow.length >= minCount ? mean(inWindow) : null;
   });
 }

@@ -1,6 +1,7 @@
 import { isPerformedCardio, isPerformedSet, PERFORMED_SQL } from '@/domain/performed';
 import { suggestNext, type WorkingSet } from '@/domain/progression';
 import type { Benchmark, Equipment, ExerciseType, LocalDate, SetType, TrackingMode } from '@/domain/types';
+import { checkValue, columnSpec } from '../backup/schema';
 import { newId, nowIso } from '../ids';
 import type { DbExecutor } from '../types';
 
@@ -74,12 +75,28 @@ export interface WorkoutSummary {
   exerciseNames: string[];
 }
 
-export type WorkoutErrorCode = 'not_found' | 'nothing_performed' | 'draft_exists' | 'not_draft';
+export type WorkoutErrorCode = 'not_found' | 'nothing_performed' | 'draft_exists' | 'not_draft' | 'invalid_value';
 
 export class WorkoutError extends Error {
-  constructor(public readonly code: WorkoutErrorCode) {
-    super(code);
+  constructor(
+    public readonly code: WorkoutErrorCode,
+    public readonly detail?: string,
+  ) {
+    super(detail ? `${code}: ${detail}` : code);
     this.name = 'WorkoutError';
+  }
+}
+
+/**
+ * Values are checked against the same column specs the backup validator uses,
+ * so nothing the app stores can be refused by its own export/import
+ * (integer reps/seconds, non-negative loads, RPE 6–10 in 0.5 steps, HR range).
+ */
+function validateValues(table: 'set_entry' | 'cardio_entry', values: Record<string, unknown>): void {
+  for (const [col, v] of Object.entries(values)) {
+    if (v === undefined) continue;
+    const problem = checkValue(typeof v === 'boolean' ? (v ? 1 : 0) : v, columnSpec(table, col));
+    if (problem) throw new WorkoutError('invalid_value', `${col} ${problem}`);
   }
 }
 
@@ -230,6 +247,16 @@ async function hydrate(db: DbExecutor, rows: WorkoutRow[]): Promise<Workout[]> {
 export const hasPerformedEntry = (w: Workout): boolean =>
   w.entries.some((e) => e.sets.some((s) => isPerformedSet(e.exercise.trackingMode, s)) || (e.cardio !== null && isPerformedCardio(e.cardio)));
 
+/**
+ * A completed workout must keep at least one performed entry (the same rule
+ * completion enforces and import checks). Called at the end of every mutating
+ * transaction; throwing rolls the mutation back.
+ */
+async function assertCompletedInvariant(t: DbExecutor, workoutId: string): Promise<void> {
+  const w = await workoutRepo.get(t, workoutId);
+  if (w && w.status === 'completed' && !hasPerformedEntry(w)) throw new WorkoutError('nothing_performed');
+}
+
 export const workoutRepo = {
   async get(db: DbExecutor, id: string): Promise<Workout | null> {
     const rows = await db.query<WorkoutRow>('SELECT * FROM workout WHERE id = ?', [id]);
@@ -302,10 +329,12 @@ export const workoutRepo = {
       for (let i = 0; i < rest.length; i++) await t.run('UPDATE workout_exercise SET position = ? WHERE id = ?', [-(i + 1), rest[i]!.id]);
       for (let i = 0; i < rest.length; i++) await t.run('UPDATE workout_exercise SET position = ? WHERE id = ?', [i, rest[i]!.id]);
       await workoutRepo.touch(t, row.workout_id);
+      await assertCompletedInvariant(t, row.workout_id);
     });
   },
 
   async addSet(db: DbExecutor, entryId: string, set: SetPatch = {}): Promise<SetEntry> {
+    validateValues('set_entry', { set_type: set.setType, planned_reps: set.plannedReps, planned_load_kg: set.plannedLoadKg, planned_seconds: set.plannedSeconds, reps: set.reps, load_kg: set.loadKg, seconds: set.seconds, rpe: set.rpe });
     return db.tx(async (t) => {
       const pos = (await t.query<{ p: number | null }>('SELECT MAX(position) AS p FROM set_entry WHERE workout_exercise_id = ?', [entryId]))[0]?.p;
       const id = newId();
@@ -331,8 +360,9 @@ export const workoutRepo = {
       setType: 'set_type', plannedReps: 'planned_reps', plannedLoadKg: 'planned_load_kg', plannedSeconds: 'planned_seconds',
       reps: 'reps', loadKg: 'load_kg', seconds: 'seconds', rpe: 'rpe', excludedFromEstimates: 'excluded_from_estimates',
     };
+    const entries = Object.entries(patch).filter(([, v]) => v !== undefined) as Array<[keyof SetPatch, unknown]>;
+    validateValues('set_entry', Object.fromEntries(entries.map(([k, v]) => [cols[k], v])));
     return db.tx(async (t) => {
-      const entries = Object.entries(patch).filter(([, v]) => v !== undefined) as Array<[keyof SetPatch, unknown]>;
       if (entries.length) {
         const sets = entries.map(([k]) => `${cols[k]} = ?`).join(', ');
         const vals = entries.map(([, v]) => (typeof v === 'boolean' ? b(v) : (v as number | string | null)));
@@ -342,6 +372,7 @@ export const workoutRepo = {
       if (!row) throw new WorkoutError('not_found');
       const wid = (await t.query<{ workout_id: string }>('SELECT workout_id FROM workout_exercise WHERE id = ?', [row.workout_exercise_id]))[0]!.workout_id;
       await workoutRepo.touch(t, wid);
+      await assertCompletedInvariant(t, wid);
       return setFromRow(row);
     });
   },
@@ -356,11 +387,13 @@ export const workoutRepo = {
       for (let i = 0; i < rest.length; i++) await t.run('UPDATE set_entry SET position = ? WHERE id = ?', [i, rest[i]!.id]);
       const wid = (await t.query<{ workout_id: string }>('SELECT workout_id FROM workout_exercise WHERE id = ?', [row.workout_exercise_id]))[0]!.workout_id;
       await workoutRepo.touch(t, wid);
+      await assertCompletedInvariant(t, wid);
     });
   },
 
   /** Creates or updates the single cardio entry of a cardio exercise. avg_hr is never pre-filled. */
   async setCardio(db: DbExecutor, entryId: string, patch: CardioPatch): Promise<CardioEntry> {
+    validateValues('cardio_entry', { planned_duration_min: patch.plannedDurationMin, duration_min: patch.durationMin, avg_hr: patch.avgHr });
     return db.tx(async (t) => {
       const existing = (await t.query<CardioRow>('SELECT * FROM cardio_entry WHERE workout_exercise_id = ?', [entryId]))[0];
       const ts = nowIso();
@@ -380,6 +413,7 @@ export const workoutRepo = {
       }
       const wid = (await t.query<{ workout_id: string }>('SELECT workout_id FROM workout_exercise WHERE id = ?', [entryId]))[0]!.workout_id;
       await workoutRepo.touch(t, wid);
+      await assertCompletedInvariant(t, wid);
       const row = (await t.query<CardioRow>('SELECT * FROM cardio_entry WHERE workout_exercise_id = ?', [entryId]))[0]!;
       return { id: row.id, plannedDurationMin: row.planned_duration_min, durationMin: row.duration_min, avgHr: row.avg_hr, hrFlag: row.hr_flag === 1 };
     });
@@ -445,31 +479,45 @@ export const workoutRepo = {
     return rows.map((r) => r.local_date);
   },
 
-  /** Working sets of the most recent completed workout (before `beforeDate`, if given) that contains this exercise. */
-  async lastSession(db: DbExecutor, exerciseId: string, beforeDate?: LocalDate): Promise<{ workoutId: string; localDate: LocalDate; sets: WorkingSet[]; cardio: CardioEntry | null } | null> {
+  /**
+   * Performed working sets of the most recent completed workout (before
+   * `beforeDate`, if given) that contains this exercise, with the tracking
+   * mode they were logged under. Callers must not apply a suggestion across
+   * modes (a load means something else once an exercise changes mode).
+   */
+  async lastSession(db: DbExecutor, exerciseId: string, beforeDate?: LocalDate): Promise<{ workoutId: string; localDate: LocalDate; mode: TrackingMode; sets: WorkingSet[]; cardio: CardioEntry | null } | null> {
     const row = (
-      await db.query<{ id: string; local_date: string; we_id: string }>(
-        `SELECT w.id, w.local_date, we.id AS we_id FROM workout w JOIN workout_exercise we ON we.workout_id = w.id
+      await db.query<{ id: string; local_date: string; we_id: string; mode: TrackingMode }>(
+        `SELECT w.id, w.local_date, we.id AS we_id, r.tracking_mode AS mode FROM workout w
+         JOIN workout_exercise we ON we.workout_id = w.id
+         JOIN exercise_revision r ON r.id = we.exercise_revision_id
          WHERE w.status = 'completed' AND we.exercise_id = ? ${beforeDate ? 'AND w.local_date < ?' : ''}
          ORDER BY w.local_date DESC, w.started_at DESC, we.position DESC LIMIT 1`,
         beforeDate ? [exerciseId, beforeDate] : [exerciseId],
       )
     )[0];
     if (!row) return null;
-    const sets = await db.query<SetRow>("SELECT * FROM set_entry WHERE workout_exercise_id = ? AND set_type = 'working' ORDER BY position", [row.we_id]);
+    const rows = await db.query<SetRow>("SELECT * FROM set_entry WHERE workout_exercise_id = ? AND set_type = 'working' ORDER BY position", [row.we_id]);
     const c = (await db.query<CardioRow>('SELECT * FROM cardio_entry WHERE workout_exercise_id = ?', [row.we_id]))[0];
     return {
       workoutId: row.id,
       localDate: row.local_date,
-      sets: sets.map((s) => ({ reps: s.reps, loadKg: s.load_kg, seconds: s.seconds, rpe: s.rpe })),
+      mode: row.mode,
+      sets: rows
+        .map(setFromRow)
+        .filter((s) => isPerformedSet(row.mode, s))
+        .map((s) => ({ reps: s.reps, loadKg: s.loadKg, seconds: s.seconds, rpe: s.rpe })),
       cardio: c ? { id: c.id, plannedDurationMin: c.planned_duration_min, durationMin: c.duration_min, avgHr: c.avg_hr, hrFlag: c.hr_flag === 1 } : null,
     };
   },
 
   /**
    * "Repeat a workout": a new draft with the same exercises (current revisions)
-   * and planned values from the progression rules. Sets carry only planned
-   * values; cardio carries only the planned duration (never a heart rate).
+   * and set counts as the chosen workout, but planned values from the
+   * progression rules applied to each exercise's LATEST completed session —
+   * the same session the logger's suggestion line uses, so the two never
+   * disagree. Sets carry only planned values; cardio carries only the planned
+   * duration (never a heart rate).
    */
   async repeat(db: DbExecutor, sourceWorkoutId: string, input: { localDate: LocalDate; tzName: string }): Promise<Workout> {
     return db.tx(async (t) => {
@@ -484,8 +532,9 @@ export const workoutRepo = {
           if (last !== null) await workoutRepo.setCardio(t, entry.id, { plannedDurationMin: last });
           continue;
         }
-        const working = e.sets.filter((s) => s.setType === 'working' && isPerformedSet(spec.mode, s));
-        const suggestion = suggestNext(spec, working.map((s) => ({ reps: s.reps, loadKg: s.loadKg, seconds: s.seconds, rpe: s.rpe })));
+        const latest = await workoutRepo.lastSession(t, e.exerciseId);
+        const suggestion = latest && latest.mode === spec.mode ? suggestNext(spec, latest.sets) : null;
+        const working = e.sets.filter((s) => isPerformedSet(e.exercise.trackingMode, s));
         const count = Math.max(1, working.length || e.sets.length);
         for (let i = 0; i < count; i++) {
           await workoutRepo.addSet(t, entry.id, {

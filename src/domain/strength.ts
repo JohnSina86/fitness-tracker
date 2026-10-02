@@ -1,10 +1,22 @@
+import { isBetterEstimate } from './e1rm';
 import { POLICY } from './policy';
-import { BENCHMARKS, clamp, insufficient, type Benchmark, type Component, type Sex } from './types';
+import { BENCHMARKS, clamp, insufficient, type Benchmark, type Component, type LocalDate } from './types';
+
+/** Where a lift estimate came from, so the report can show (and the user can exclude) the set. */
+export interface LiftSource {
+  workoutId: string;
+  setId: string;
+  date: LocalDate;
+  loadKg: number;
+  reps: number;
+  rpe: number;
+}
 
 export interface LiftEstimate {
   benchmark: Benchmark;
   e1rm: number;
   kind: 'tested' | 'estimated';
+  source?: LiftSource;
 }
 
 export interface BodyweightEstimate {
@@ -40,7 +52,7 @@ export interface LiftResult extends LiftEstimate {
   target: number;
   /** e1RM ÷ bodyweight; null without a bodyweight. */
   ratio: number | null;
-  /** 0–100 against the app target; null without a bodyweight. */
+  /** 0–100 against the app target; null without a bodyweight (or when the month is not eligible). */
   index: number | null;
 }
 
@@ -55,27 +67,26 @@ export function liftIndex(ratio: number, target: number): number {
 }
 
 /**
- * Strength index = mean of per-lift indices over the benchmark lifts trained.
- * Needs ≥ POLICY.minBenchmarkLifts lifts and a bodyweight; otherwise
- * insufficient data (never 0). Raw e1RMs are returned regardless so the UI
- * can always show them.
+ * Strength index = mean of per-lift indices over the benchmark lifts trained,
+ * against the targets the report retained (never read from current policy, so
+ * a recompute under old rules gives old numbers). Needs ≥ POLICY.minBenchmarkLifts
+ * lifts and a bodyweight; otherwise insufficient data (never 0). Raw e1RMs are
+ * returned regardless so the UI can always show them.
  */
 export function strengthComponent(input: {
   lifts: LiftEstimate[];
   bodyweight: BodyweightEstimate | null;
-  sex: Sex;
+  targets: Record<Benchmark, number>;
 }): StrengthResult {
-  const targets = POLICY.strengthTargets[input.sex];
+  const { targets } = input;
   const bw = input.bodyweight;
 
-  // One entry per benchmark. A tested single is ground truth and beats any
-  // formula estimate, even a higher one; among the same kind the higher wins.
-  const rank = (l: LiftEstimate) => (l.kind === 'tested' ? 1 : 0);
+  // One entry per benchmark under the shared ranking (tested beats estimated, then higher value).
   const best = new Map<Benchmark, LiftEstimate>();
   for (const l of input.lifts) {
     if (!(l.e1rm > 0)) continue;
-    const cur = best.get(l.benchmark);
-    if (!cur || rank(l) > rank(cur) || (rank(l) === rank(cur) && l.e1rm > cur.e1rm)) best.set(l.benchmark, l);
+    const cur = best.get(l.benchmark) ?? null;
+    if (isBetterEstimate({ value: l.e1rm, kind: l.kind }, cur && { value: cur.e1rm, kind: cur.kind })) best.set(l.benchmark, l);
   }
 
   const lifts: LiftResult[] = BENCHMARKS.filter((b) => best.has(b)).map((b) => {

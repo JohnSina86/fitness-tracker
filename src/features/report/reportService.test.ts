@@ -7,7 +7,8 @@ import { profileRepo, restingHrRepo, type Profile } from '@/db/repos/profile';
 import { seriesRepo } from '@/db/repos/series';
 import { workoutRepo } from '@/db/repos/workout';
 import { openSqlJsDb, type SqlJsDb } from '@/db/sqljs';
-import { ensureReports, recomputeAllUnderCurrentRules } from './reportService';
+import { dataLock } from '@/db/lifecycle';
+import { ensureReports, recomputeAllUnderCurrentRules, relevantRestingHrRows } from './reportService';
 
 let db: SqlJsDb;
 let profile: Profile;
@@ -65,6 +66,52 @@ describe('ensureReports', () => {
     const [r4] = await recomputeAllUnderCurrentRules(db, changedProfile, '2026-10-02');
     expect(r4!.inputs.rules.bias).toBe(0.9);
     expect(r4!.revisionCount).toBe(2);
+  });
+
+  it('a resting-HR change dated after the period does not revise it (R16)', async () => {
+    const [r1] = await ensureReports(db, profile, '2026-10-02');
+    await restingHrRepo.set(db, '2026-10-02', 55);
+    const [r2] = await ensureReports(db, profile, '2026-10-02');
+    expect(r2!.revisionCount).toBe(0);
+    expect(r2!.sourceFingerprint).toBe(r1!.sourceFingerprint);
+    // One effective inside the period does.
+    await restingHrRepo.set(db, '2026-09-15', 58);
+    const [r3] = await ensureReports(db, profile, '2026-09-15' < '2026-10-02' ? '2026-10-02' : '2026-10-02');
+    expect(r3!.revisionCount).toBe(1);
+    expect(r3!.inputs.restingHrRows).toEqual([['2026-09-01', 60], ['2026-09-15', 58]]);
+  });
+
+  it('relevantRestingHrRows keeps the baseline and in-period rows only', () => {
+    const rows: Array<[string, number]> = [['2026-07-01', 70], ['2026-08-20', 65], ['2026-09-15', 58], ['2026-10-02', 55]];
+    expect(relevantRestingHrRows(rows, { start: '2026-09-01', end: '2026-09-30' })).toEqual([['2026-08-20', 65], ['2026-09-15', 58]]);
+    expect(relevantRestingHrRows(rows, { start: '2026-06-01', end: '2026-06-30' })).toEqual([]);
+  });
+
+  it('a report with unusable or foreign-version retained rules is recomputed under current rules (R07)', async () => {
+    const [r1] = await ensureReports(db, profile, '2026-10-02');
+    await db.run("UPDATE report SET inputs_json = ?", [JSON.stringify({ ...r1!.inputs, rules: { ...r1!.inputs.rules, calcVersion: 0 } })]);
+    const [r2] = await ensureReports(db, profile, '2026-10-02');
+    expect(r2!.revisionCount).toBe(1);
+    expect(r2!.inputs.rules.calcVersion).toBe(r1!.inputs.rules.calcVersion);
+    await db.run("UPDATE report SET inputs_json = '{}', state = 'stale'");
+    const [r3] = await ensureReports(db, profile, '2026-10-02');
+    expect(r3!.state).toBe('complete');
+    expect(r3!.inputs.rules.bias).toBe(0.5);
+  });
+
+  it('a report run and an import cannot interleave: both take the data lock (R04)', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const importing = dataLock.run(() => gate); // an "import" holding the lock
+    let reportDone = false;
+    const run = ensureReports(db, profile, '2026-10-02').then(() => {
+      reportDone = true;
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(reportDone).toBe(false);
+    release();
+    await Promise.all([importing, run]);
+    expect(reportDone).toBe(true);
   });
 
   it('a stale (imported) report is recomputed on open', async () => {

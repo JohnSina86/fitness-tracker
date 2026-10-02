@@ -40,4 +40,11 @@ describe('bestOneRm', () => {
   it('returns null when nothing is usable', () => {
     expect(bestOneRm([{ loadKg: 60, reps: 10, rpe: 7 }])).toBeNull();
   });
+  it('a tested single beats a higher estimate inside one entry (same rule as the monthly aggregate)', () => {
+    const best = bestOneRm([
+      { loadKg: 160, reps: 5, rpe: 8 }, // estimate 197.3
+      { loadKg: 170, reps: 1, rpe: 10 }, // tested 170
+    ]);
+    expect(best).toMatchObject({ value: 170, kind: 'tested', setIndex: 1 });
+  });
 });

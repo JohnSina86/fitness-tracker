@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { useDb } from '@/app/db';
@@ -26,6 +26,38 @@ function webglAvailable(): boolean {
   }
 }
 
+/** The OS "prefers reduced motion" setting, live. Combined with the app setting in JS so shaders and controls stop too, not only CSS. */
+function usePrefersReducedMotion(): boolean {
+  const [v, setV] = useState(() => (typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)').matches : false));
+  useEffect(() => {
+    if (typeof matchMedia !== 'function') return;
+    const mq = matchMedia('(prefers-reduced-motion: reduce)');
+    const on = () => setV(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return v;
+}
+
+/** True while the element is at least partly on screen and the page is visible; the 3D view renders nothing otherwise. */
+function useOnScreen(ref: RefObject<HTMLElement | null>): boolean {
+  const [visible, setVisible] = useState(true);
+  const [pageVisible, setPageVisible] = useState(() => (typeof document === 'undefined' ? true : document.visibilityState !== 'hidden'));
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver !== 'function') return;
+    const io = new IntersectionObserver(([e]) => setVisible(e?.isIntersecting ?? true), { threshold: 0.05 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [ref]);
+  useEffect(() => {
+    const on = () => setPageVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', on);
+    return () => document.removeEventListener('visibilitychange', on);
+  }, []);
+  return visible && pageVisible;
+}
+
 /**
  * Home: the body model fed by the last 7 days of logged training, sleep and
  * stress, with the numbers behind it beside it. Copy says "recent logged
@@ -43,6 +75,10 @@ export function HomeScreen() {
   const [entries, setEntries] = useState<TrainedEntry[]>([]);
   const [selected, setSelected] = useState<MuscleKey | null>(null);
   const [mode, setMode] = useState<'3d' | '2d'>(() => (webglAvailable() ? '3d' : '2d'));
+  const stageRef = useRef<HTMLDivElement>(null);
+  const active = useOnScreen(stageRef);
+  const osReducedMotion = usePrefersReducedMotion();
+  const reducedMotion = profile.reducedMotion || osReducedMotion;
 
   useEffect(() => {
     const from = addDays(today, -(POLICY.bodyState.windowDays - 1));
@@ -84,10 +120,10 @@ export function HomeScreen() {
       <h1>{t('home.greeting', { name: profile.name })}</h1>
 
       <section className="cyber-card stack hero">
-        <div className="hero-stage">
+        <div className="hero-stage" ref={stageRef}>
           {mode === '3d' ? (
             <Suspense fallback={<p className="muted">{t('common.loading')}</p>}>
-              <Body3D sex={profile.sex} state={visual} selected={selected} onSelect={setSelected} reducedMotion={profile.reducedMotion} onFallback={() => setMode('2d')} />
+              <Body3D sex={profile.sex} state={visual} selected={selected} onSelect={setSelected} reducedMotion={reducedMotion} active={active} onFallback={() => setMode('2d')} />
             </Suspense>
           ) : (
             <BodyMap2D sex={profile.sex} state={visual} selected={selected} onSelect={setSelected} />

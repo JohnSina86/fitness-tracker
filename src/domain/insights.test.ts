@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeInsights, rollingMean, type DayRecord } from './insights';
+import { computeInsights, rollingMeanByDate, type DayRecord } from './insights';
 
 const day = (i: number, over: Partial<DayRecord>): DayRecord => {
   const d = new Date(2026, 8, 1 + i);
@@ -42,10 +42,16 @@ describe('computeInsights', () => {
   });
 });
 
-describe('rollingMean', () => {
-  it('averages over the trailing window ignoring nulls, with a minimum count', () => {
-    expect(rollingMean([1, 2, 3, 4], 3, 2)).toEqual([null, 1.5, 2, 3]);
-    expect(rollingMean([1, null, 3, null], 2, 1)).toEqual([1, 1, 3, 3]);
-    expect(rollingMean([1, null, null], 2, 2)).toEqual([null, null, null]);
+describe('rollingMeanByDate', () => {
+  it('averages over the trailing calendar window ignoring nulls, with a minimum count', () => {
+    const pts = (vals: Array<number | null>) => vals.map((value, i) => ({ date: day(i, {}).localDate, value }));
+    expect(rollingMeanByDate(pts([1, 2, 3, 4]), 3, 2)).toEqual([null, 1.5, 2, 3]);
+    expect(rollingMeanByDate(pts([1, null, 3, null]), 2, 1)).toEqual([1, 1, 3, 3]);
+    expect(rollingMeanByDate(pts([1, null, null]), 2, 2)).toEqual([null, null, null]);
+  });
+  it('counts days, not records: weekly check-ins do not share a 7-day window', () => {
+    const weekly = [0, 7, 14, 21].map((i) => ({ date: day(i, {}).localDate, value: 80 - i }));
+    expect(rollingMeanByDate(weekly, 7, 1)).toEqual([80, 73, 66, 59]);
+    expect(rollingMeanByDate(weekly, 7, 2)).toEqual([null, null, null, null]);
   });
 });

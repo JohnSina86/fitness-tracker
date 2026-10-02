@@ -5,15 +5,16 @@ import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContai
 import { useDb } from '@/app/db';
 import { useProfile } from '@/app/profileStore';
 import { checkinRepo, type Checkin } from '@/db/repos/checkin';
-import { reportRepo, type StoredReport } from '@/db/repos/report';
+import type { StoredReport } from '@/db/repos/report';
 import { workoutRepo } from '@/db/repos/workout';
 import { addDays, isLocalDate } from '@/domain/calendar';
 import { bestOneRm } from '@/domain/e1rm';
-import { computeInsights, rollingMean, type Insight } from '@/domain/insights';
+import { computeInsights, rollingMeanByDate, type Insight } from '@/domain/insights';
 import { isPerformedSet } from '@/domain/performed';
 import { BENCHMARKS, type Benchmark, type Calendar, type Language, type LocalDate } from '@/domain/types';
 import { fmtDate, fmtMonth, fmtNum } from '@/i18n/format';
 import { clock } from '@/platform/clock';
+import { ensureReports } from '../report/reportService';
 
 /**
  * Trends: one measure per chart (never a dual axis), a single filter row above
@@ -49,7 +50,8 @@ export function TrendsScreen() {
     let alive = true;
     setStale(true);
     void (async () => {
-      const [cs, ws, rs] = await Promise.all([checkinRepo.range(db, start, end), workoutRepo.listBetween(db, start, end), reportRepo.listAll(db)]);
+      // Reports come through the lifecycle (missing ones computed, stale or edited ones recomputed), never raw from the table.
+      const [cs, ws, rs] = await Promise.all([checkinRepo.range(db, start, end), workoutRepo.listBetween(db, start, end), ensureReports(db, profile, today)]);
       if (!alive) return;
       const byDate = new Map<LocalDate, { date: LocalDate } & Partial<Record<Benchmark, number>>>();
       for (const w of ws) {
@@ -69,17 +71,16 @@ export function TrendsScreen() {
       }
       setCheckins(cs);
       setLifts([...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1)));
-      setReports([...rs].reverse());
+      setReports(rs.filter((r) => r.state !== 'stale').reverse());
       setStale(false);
     })();
     return () => {
       alive = false;
     };
-  }, [db, start, end]);
+  }, [db, profile, today, start, end]);
 
   const insights = useMemo(() => computeInsights(checkins), [checkins]);
-  const weights = checkins.map((c) => c.weightKg);
-  const weightAvg = rollingMean(weights, 7, 3);
+  const weightAvg = rollingMeanByDate(checkins.map((c) => ({ date: c.localDate, value: c.weightKg })), 7, 3);
   const dateTick = (d: string) => fmtDate(d, cal, lang, 'd MMM');
 
   const metric = (key: keyof Checkin, label: string, unit: string, decimals: number, extra?: ReactNode) => {

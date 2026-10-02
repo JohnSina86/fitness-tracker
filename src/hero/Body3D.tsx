@@ -1,7 +1,7 @@
 import { OrbitControls, PerformanceMonitor } from '@react-three/drei';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Bloom, EffectComposer } from '@react-three/postprocessing';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import * as THREE from 'three';
 import type { MuscleKey, Sex } from '@/domain/types';
 import { makeHologramMaterial } from './hologramMaterial';
@@ -21,7 +21,10 @@ interface Props {
   state: BodyVisualState;
   selected: MuscleKey | null;
   onSelect: (key: MuscleKey | null) => void;
+  /** App setting OR the OS "prefers reduced motion"; the parent combines them. */
   reducedMotion: boolean;
+  /** False while the model is scrolled out of view or the app is hidden: no frames, no rotation. */
+  active: boolean;
   /** Called when the frame budget is missed persistently; the parent swaps in the 2D map. */
   onFallback: () => void;
 }
@@ -29,28 +32,44 @@ interface Props {
 const BASE = '#1a7f8a';
 const GLOW = '#fcee09';
 const PULSE = '#ff0055';
-const FRAME_COLOR = '#2a2f3a';
+const SHELL_FILL = '#07131a';
+const SHELL_WIRE = '#1a7f8a';
 
-function PartMesh({ part, material, onClick }: { part: Part; material: THREE.Material; onClick?: (e: ThreeEvent<MouseEvent>) => void }) {
+/** Geometry for a part: a unit sphere scaled to the radii, or a capsule whose caps + body span radii[1]. */
+function PartGeometry({ part }: { part: Part }) {
+  if (part.shape === 'capsule') {
+    const length = Math.max(0, 2 * (part.radii[1] / part.radii[0] - 1));
+    return <capsuleGeometry args={[1, length, 6, 20]} />;
+  }
+  return <sphereGeometry args={[1, 24, 16]} />;
+}
+
+const partScale = (part: Part): [number, number, number] =>
+  part.shape === 'capsule' ? [part.radii[0], part.radii[0], part.radii[2]] : part.radii;
+
+function PartMesh({ part, material, onClick }: { part: Part; material: THREE.Material | THREE.Material[]; onClick?: (e: ThreeEvent<MouseEvent>) => void }) {
   const positions: Array<[number, number, number]> = part.mirror ? [part.pos, [-part.pos[0], part.pos[1], part.pos[2]]] : [part.pos];
   return (
     <>
       {positions.map((pos, i) => (
-        <mesh key={i} position={pos} scale={part.radii} rotation={[0, 0, (part.tiltZ ?? 0) * (pos[0] < 0 ? -1 : 1)]} material={material} {...(onClick ? { onClick } : {})}>
-          <sphereGeometry args={[1, 24, 16]} />
+        <mesh key={i} position={pos} scale={partScale(part)} rotation={[0, 0, (part.tiltZ ?? 0) * (pos[0] < 0 ? -1 : 1)]} material={material} {...(onClick ? { onClick } : {})}>
+          <PartGeometry part={part} />
         </mesh>
       ))}
     </>
   );
 }
 
-function Body({ sex, state, selected, onSelect, reducedMotion }: Omit<Props, 'onFallback'>) {
+function Body({ sex, state, selected, onSelect, reducedMotion, active }: Omit<Props, 'onFallback'>) {
   const { regions, frame } = useMemo(() => buildBody(sex), [sex]);
   const materials = useMemo(() => Object.fromEntries(regions.map((r) => [r.key, makeHologramMaterial({ base: BASE, glow: GLOW, pulse: PULSE })])) as Record<MuscleKey, THREE.ShaderMaterial>, [regions]);
-  const frameMaterial = useMemo(() => makeHologramMaterial({ base: FRAME_COLOR, glow: FRAME_COLOR, pulse: PULSE, opacity: 0.7 }), []);
+  // The shell: a dark, depth-writing fill (so regions on the far side are hidden by the
+  // body, which is what gives it a silhouette) under a faint wireframe hologram.
+  const shellFill = useMemo(() => new THREE.MeshBasicMaterial({ color: SHELL_FILL, transparent: true, opacity: 0.92 }), []);
+  const shellWire = useMemo(() => new THREE.MeshBasicMaterial({ color: SHELL_WIRE, wireframe: true, transparent: true, opacity: 0.22, depthWrite: false }), []);
   const invalidate = useThree((s) => s.invalidate);
 
-  useEffect(() => () => { Object.values(materials).forEach((m) => m.dispose()); frameMaterial.dispose(); }, [materials, frameMaterial]);
+  useEffect(() => () => { Object.values(materials).forEach((m) => m.dispose()); shellFill.dispose(); shellWire.dispose(); }, [materials, shellFill, shellWire]);
 
   useEffect(() => {
     for (const r of regions) {
@@ -60,21 +79,25 @@ function Body({ sex, state, selected, onSelect, reducedMotion }: Omit<Props, 'on
       m.uniforms.uGlitch!.value = reducedMotion ? 0 : state.glitch;
       m.uniforms.uSelected!.value = selected === r.key ? 1 : 0;
     }
-    frameMaterial.uniforms.uGlitch!.value = reducedMotion ? 0 : state.glitch;
     invalidate();
-  }, [state, selected, reducedMotion, regions, materials, frameMaterial, invalidate]);
+  }, [state, selected, reducedMotion, active, regions, materials, invalidate]);
 
-  // Time only advances when something animates (glitch or pulse) and motion is allowed.
-  const animate = !reducedMotion && (state.glitch > 0 || state.pulse > 0);
+  // Time only advances when something animates (glitch or pulse), motion is allowed and the model is on screen.
+  const animate = active && !reducedMotion && (state.glitch > 0 || state.pulse > 0);
   useFrame((_, dt) => {
     if (!animate) return;
-    for (const m of [...Object.values(materials), frameMaterial]) m.uniforms.uTime!.value += dt;
+    for (const m of Object.values(materials)) m.uniforms.uTime!.value += dt;
     invalidate();
   });
 
   return (
     <group position={[0, -0.95, 0]}>
-      {frame.parts.map((p, i) => <PartMesh key={`f${i}`} part={p} material={frameMaterial} />)}
+      {frame.parts.map((p, i) => (
+        <group key={`f${i}`}>
+          <PartMesh part={p} material={shellFill} />
+          <PartMesh part={p} material={shellWire} />
+        </group>
+      ))}
       {regions.map((r) => (
         <group key={r.key}>
           {r.parts.map((p, i) => (
@@ -88,38 +111,29 @@ function Body({ sex, state, selected, onSelect, reducedMotion }: Omit<Props, 'on
 
 /**
  * The 3D hero. DPR capped, demand-driven frames (continuous only while an
- * effect animates), adaptive quality via PerformanceMonitor, bloom dropped
- * first; persistent misses hand over to the 2D map.
+ * effect animates), nothing at all while off screen, adaptive quality via
+ * PerformanceMonitor (bloom dropped first). The monitor's `onFallback` fires
+ * once and then stops sampling, so the first call is the hand-over to 2D.
  */
-export const Body3D = memo(function Body3D({ sex, state, selected, onSelect, reducedMotion, onFallback }: Props) {
+export const Body3D = memo(function Body3D({ sex, state, selected, onSelect, reducedMotion, active, onFallback }: Props) {
   const [quality, setQuality] = useState<'high' | 'low'>('high');
-  const misses = useRef(0);
-  const animate = !reducedMotion && (state.glitch > 0 || state.pulse > 0);
+  const animate = active && !reducedMotion && (state.glitch > 0 || state.pulse > 0);
 
   return (
     <Canvas
       dpr={[1, 1.5]}
-      frameloop={animate ? 'always' : 'demand'}
+      frameloop={!active ? 'never' : animate ? 'always' : 'demand'}
       camera={{ position: [0, 0.15, 2.6], fov: 35 }}
       gl={{ antialias: quality === 'high', alpha: true, powerPreference: 'low-power' }}
       onCreated={({ gl }) => gl.setClearColor(0x000000, 0)}
       onPointerMissed={() => onSelect(null)}
       style={{ touchAction: 'pan-y' }}
     >
-      <PerformanceMonitor
-        bounds={() => [30, 60]}
-        flipflops={3}
-        onDecline={() => setQuality('low')}
-        onIncline={() => setQuality('high')}
-        onFallback={() => {
-          misses.current += 1;
-          if (misses.current >= 2) onFallback();
-          else setQuality('low');
-        }}
-      />
+      {/* flipflops=7: eight consecutive sub-30 fps decisions (~20 s of sustained misses), so a busy phone at app start does not lose the 3D view; the toggle brings it back anyway. */}
+      <PerformanceMonitor bounds={() => [30, 60]} flipflops={7} onDecline={() => setQuality('low')} onIncline={() => setQuality('high')} onFallback={onFallback} />
       <ambientLight intensity={0.2} />
-      <Body sex={sex} state={state} selected={selected} onSelect={onSelect} reducedMotion={reducedMotion} />
-      <OrbitControls enablePan={false} enableZoom={false} minPolarAngle={Math.PI / 2.6} maxPolarAngle={Math.PI / 1.7} autoRotate={!reducedMotion} autoRotateSpeed={0.6} makeDefault />
+      <Body sex={sex} state={state} selected={selected} onSelect={onSelect} reducedMotion={reducedMotion} active={active} />
+      <OrbitControls enablePan={false} enableZoom={false} minPolarAngle={Math.PI / 2.6} maxPolarAngle={Math.PI / 1.7} autoRotate={active && !reducedMotion} autoRotateSpeed={0.6} makeDefault />
       {quality === 'high' && (
         <EffectComposer multisampling={0}>
           <Bloom luminanceThreshold={0.55} luminanceSmoothing={0.3} intensity={0.9} mipmapBlur />

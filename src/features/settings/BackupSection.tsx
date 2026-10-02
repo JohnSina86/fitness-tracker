@@ -33,7 +33,9 @@ export function BackupSection() {
     setError(null);
     setExported(null);
     try {
-      setExported(await exportBackup(db, password.trim() || null));
+      // The password is used exactly as typed (never trimmed), and the notice below
+      // is derived from the same value, so "encrypted" is never shown for a plaintext file.
+      setExported(await exportBackup(db, password.length > 0 ? password : null));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -93,7 +95,7 @@ export function BackupSection() {
       <div className="field">
         <label htmlFor="bk-pw">{t('backup.password')} <span className="muted">({t('common.optional')})</span></label>
         <input id="bk-pw" className="cyber-input" type="password" autoComplete="new-password" dir="ltr" value={password} onChange={(e) => setPassword(e.target.value)} />
-        <span className="hint">{password ? t('backup.passwordWarning') : t('backup.plaintextWarning')}</span>
+        <span className="hint">{password.length > 0 ? t('backup.passwordWarning') : t('backup.plaintextWarning')}</span>
       </div>
       <div className="row">
         <button type="button" className="cyber-btn" disabled={busy !== null} onClick={() => void doExport()}>{t('backup.export')}</button>

@@ -155,6 +155,10 @@ html[dir="rtl"] .cyber-btn { letter-spacing: 0; text-transform: none; }
 }
 .cyber-input::placeholder { color: var(--ui-text-muted); opacity: 0.8; }
 .cyber-input:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+/* A value the store would refuse: cyan (the readable error colour), not red, and never saved. */
+.cyber-input[aria-invalid='true'] { border-color: var(--ui-cyan); box-shadow: inset 0 0 0 1px var(--ui-cyan); }
+/* A pressed toggle (e.g. "excluded from estimates"). */
+.cyber-btn.ghost.active::before { box-shadow: inset 0 0 0 2px var(--ui-accent); }
 select.cyber-input { appearance: none; }
 select.cyber-input option { background: var(--ui-surface); color: var(--ui-text); }
 

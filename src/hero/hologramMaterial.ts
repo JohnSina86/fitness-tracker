@@ -47,8 +47,9 @@ export const HOLOGRAM_FRAGMENT = /* glsl */ `
     // Stress aura: a slow, gentle breathing of the rim towards the pulse colour (~0.5 Hz, never a flash).
     float breathe = 0.5 + 0.5 * sin(uTime * 3.14159);
     color = mix(color, uPulseColor, uPulse * 0.6 * breathe * fresnel);
-    float rim = fresnel * (0.55 + 0.45 * uGlow) + uSelected * 0.25;
-    float fill = 0.08 + 0.22 * uGlow;
+    // Untrained regions are faint outlines on the shell; trained ones light up.
+    float rim = fresnel * (0.22 + 0.78 * uGlow) + uSelected * 0.3;
+    float fill = 0.03 + 0.27 * uGlow;
     float alpha = clamp((fill + rim) * scan, 0.0, 1.0) * uOpacity;
     // Boost emissive energy for the bloom pass on trained regions.
     vec3 outColor = color * (0.9 + 1.4 * uGlow + 0.6 * uSelected);

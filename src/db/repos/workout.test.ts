@@ -165,6 +165,63 @@ describe('workoutRepo', () => {
     expect(list[0]).toMatchObject({ entryCount: 1, performedSets: 1, exerciseNames: ['Back Squat'] });
   });
 
+  it('repeat plans from the latest session, not the chosen one (R09)', async () => {
+    const good = await workoutRepo.createDraft(db, { localDate: '2026-09-10', tzName: 'UTC' });
+    const g = await workoutRepo.addEntry(db, good.id, squatId);
+    for (let i = 0; i < 3; i++) await workoutRepo.addSet(db, g.id, { reps: 8, loadKg: 100, rpe: 8 });
+    await workoutRepo.complete(db, good.id);
+    const failed = await workoutRepo.createDraft(db, { localDate: '2026-09-17', tzName: 'UTC' });
+    const f = await workoutRepo.addEntry(db, failed.id, squatId);
+    await workoutRepo.addSet(db, f.id, { reps: 3, loadKg: 102.5, rpe: 10 }); // missed rep_min 5
+    await workoutRepo.complete(db, failed.id);
+
+    const d = await workoutRepo.repeat(db, good.id, { localDate: '2026-09-20', tzName: 'UTC' });
+    expect(d.entries[0]!.sets).toHaveLength(3); // structure from the chosen workout
+    expect(d.entries[0]!.sets[0]).toMatchObject({ plannedLoadKg: 95, plannedReps: 5 }); // reduce from the latest (failed) session: 102.5 − max(2.5, 5%) → 97.375 → 95
+  });
+
+  it('lastSession returns only performed sets under the logged mode (R10)', async () => {
+    const w = await workoutRepo.createDraft(db, { localDate: '2026-09-20', tzName: 'UTC' });
+    const e = await workoutRepo.addEntry(db, w.id, squatId);
+    await workoutRepo.addSet(db, e.id, { reps: 5, loadKg: null, rpe: 8 }); // reps without load: not performed
+    const run = await workoutRepo.addEntry(db, w.id, runId);
+    await workoutRepo.setCardio(db, run.id, { durationMin: 20 });
+    await workoutRepo.complete(db, w.id); // completed through cardio
+    const last = (await workoutRepo.lastSession(db, squatId))!;
+    expect(last.mode).toBe('weighted');
+    expect(last.sets).toEqual([]);
+    await exerciseRepo.update(db, squatId, { trackingMode: 'per_hand', equipment: 'dumbbell', benchmark: null });
+    expect((await workoutRepo.lastSession(db, squatId))!.mode).toBe('weighted'); // the revision it was logged under
+  });
+
+  it('a completed workout cannot lose its last performed entry (R12)', async () => {
+    const w = await workoutRepo.createDraft(db, { localDate: '2026-10-01', tzName: 'UTC' });
+    const e = await workoutRepo.addEntry(db, w.id, squatId);
+    const s = await workoutRepo.addSet(db, e.id, { reps: 5, loadKg: 100, rpe: 8 });
+    await workoutRepo.complete(db, w.id);
+    await expect(workoutRepo.removeSet(db, s.id)).rejects.toMatchObject({ code: 'nothing_performed' });
+    await expect(workoutRepo.updateSet(db, s.id, { reps: null })).rejects.toMatchObject({ code: 'nothing_performed' });
+    await expect(workoutRepo.removeEntry(db, e.id)).rejects.toMatchObject({ code: 'nothing_performed' });
+    const after = (await workoutRepo.get(db, w.id))!;
+    expect(after.entries[0]!.sets[0]).toMatchObject({ reps: 5, loadKg: 100 }); // rolled back
+    await workoutRepo.addSet(db, e.id, { reps: 5, loadKg: 100 });
+    await workoutRepo.removeSet(db, s.id); // fine once another performed set exists
+  });
+
+  it('rejects values its own backup would refuse (R13)', async () => {
+    const w = await workoutRepo.createDraft(db, { localDate: '2026-10-01', tzName: 'UTC' });
+    const e = await workoutRepo.addEntry(db, w.id, squatId);
+    await expect(workoutRepo.addSet(db, e.id, { reps: 5.5, loadKg: 100 })).rejects.toMatchObject({ code: 'invalid_value' });
+    await expect(workoutRepo.addSet(db, e.id, { reps: -1, loadKg: 100 })).rejects.toMatchObject({ code: 'invalid_value' });
+    await expect(workoutRepo.addSet(db, e.id, { reps: 5, loadKg: 100, rpe: 8.25 })).rejects.toMatchObject({ code: 'invalid_value' });
+    const s = await workoutRepo.addSet(db, e.id, { reps: 5, loadKg: 100, rpe: 8 });
+    await expect(workoutRepo.updateSet(db, s.id, { seconds: 1.5 })).rejects.toMatchObject({ code: 'invalid_value' });
+    const run = await workoutRepo.addEntry(db, w.id, runId);
+    await expect(workoutRepo.setCardio(db, run.id, { avgHr: 300 })).rejects.toMatchObject({ code: 'invalid_value' });
+    await expect(workoutRepo.setCardio(db, run.id, { avgHr: 150.5 })).rejects.toMatchObject({ code: 'invalid_value' });
+    expect(await db.query('SELECT COUNT(*) AS n FROM set_entry')).toEqual([{ n: 1 }]);
+  });
+
   it('deleting a workout cascades', async () => {
     const w = await workoutRepo.createDraft(db, { localDate: '2026-10-01', tzName: 'UTC' });
     const e = await workoutRepo.addEntry(db, w.id, squatId);

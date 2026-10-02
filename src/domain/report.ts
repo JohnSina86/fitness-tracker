@@ -16,6 +16,7 @@ import type { Benchmark, Component, LocalDate, Sex, SetType, TrackingMode } from
  * service layer loads rows and persists the result.
  */
 export interface ReportSet {
+  id: string;
   setType: SetType;
   reps: number | null;
   loadKg: number | null;
@@ -94,7 +95,12 @@ export function rulesFromSettings(bias: number, cardioTargetWeekly: number, sex:
   return { calcVersion: CALC_VERSION, bias, cardioTargetWeekly, strengthTargets: { ...POLICY.strengthTargets[sex] } };
 }
 
-/** Hash of every source value that feeds the report (never ids/timestamps). */
+/**
+ * Hash of every source value that feeds the report (never ids/timestamps).
+ * `restingHrRows` must be only the rows that can affect this period (the one in
+ * effect at its start plus any effective inside it); the service selects them,
+ * so a resting-HR update dated after the period never revises it.
+ */
 export function sourceFingerprint(input: Pick<ReportInput, 'workouts' | 'weighIns' | 'fallbackWeight' | 'sex' | 'dob' | 'period' | 'seriesStart'> & { restingHrRows: Array<[LocalDate, number]> }): string {
   const workouts = input.workouts
     .filter((w) => w.status === 'completed')
@@ -121,21 +127,27 @@ export function computeReport(input: ReportInput): ReportResults {
     .map((w) => w.localDate);
   const eligibility = evaluateEligibility({ period, workoutDates: performedDates, profileCreatedDate: input.seriesStart });
 
-  // Strength: best e1RM per benchmark from performed, non-excluded working sets.
+  // Strength: best e1RM per benchmark from performed, non-excluded working sets,
+  // each carrying the set it came from so the report can show and exclude it.
   const lifts: LiftEstimate[] = [];
   for (const w of completed) {
     for (const e of w.entries) {
       if (!e.benchmark) continue;
-      const usable = e.sets
-        .filter((s) => isPerformedSet(e.trackingMode, s) && !s.excludedFromEstimates && s.rpe !== null && (s.reps ?? 0) > 0 && (s.loadKg ?? 0) > 0)
-        .map((s) => ({ loadKg: s.loadKg as number, reps: s.reps as number, rpe: s.rpe as number }));
-      const best = bestOneRm(usable);
-      if (best) lifts.push({ benchmark: e.benchmark, e1rm: best.value, kind: best.kind });
+      const candidates = e.sets.filter((s) => isPerformedSet(e.trackingMode, s) && !s.excludedFromEstimates && s.rpe !== null && (s.reps ?? 0) > 0 && (s.loadKg ?? 0) > 0);
+      const best = bestOneRm(candidates.map((s) => ({ loadKg: s.loadKg as number, reps: s.reps as number, rpe: s.rpe as number })));
+      if (!best) continue;
+      const src = candidates[best.setIndex]!;
+      lifts.push({
+        benchmark: e.benchmark,
+        e1rm: best.value,
+        kind: best.kind,
+        source: { workoutId: w.id, setId: src.id, date: w.localDate, loadKg: src.loadKg as number, reps: src.reps as number, rpe: src.rpe as number },
+      });
     }
   }
   const bodyweight = monthBodyweight(input.weighIns, input.fallbackWeight);
-  const strength = strengthComponent({ lifts, bodyweight, sex });
-  const benchmarkSet = strength.lifts.map((l) => l.benchmark);
+  const strengthRaw = strengthComponent({ lifts, bodyweight, targets: rules.strengthTargets });
+  const benchmarkSet = strengthRaw.lifts.map((l) => l.benchmark);
 
   // Cardio: TRIMP per performed cardio entry.
   const sessions: CardioSessionResult[] = [];
@@ -167,10 +179,15 @@ export function computeReport(input: ReportInput): ReportResults {
     cardioBase.component = { status: 'insufficient_data', reasons: ['no_resting_hr'] };
   }
 
-  const scoreable = eligibility.eligible;
-  const strengthForScore: Component = scoreable ? strength.component : { status: 'insufficient_data', reasons: ['not_eligible'] };
-  const cardioForScore: Component = scoreable ? cardioBase.component : { status: 'insufficient_data', reasons: ['not_eligible'] };
-  const score = trainingScore(strengthForScore, cardioForScore, rules.bias);
+  // Eligibility gates every published score: the strength and cardio
+  // components, the per-lift indices and the composite. Raw measurements
+  // (e1RM, ratio, TRIMP per session) and consistency stay visible.
+  const notEligible: Component = { status: 'insufficient_data', reasons: ['not_eligible'] };
+  const strength: StrengthResult = eligibility.eligible
+    ? strengthRaw
+    : { ...strengthRaw, component: notEligible, lifts: strengthRaw.lifts.map((l) => ({ ...l, index: null })) };
+  if (!eligibility.eligible) cardioBase.component = notEligible;
+  const score = trainingScore(strength.component, cardioBase.component, rules.bias);
 
   return {
     calcVersion: rules.calcVersion,

@@ -5,9 +5,19 @@ import { MIGRATIONS } from '../migrations';
 import { checkinRepo } from '../repos/checkin';
 import { profileRepo, restingHrRepo } from '../repos/profile';
 import { seriesRepo } from '../repos/series';
+import { exerciseRepo } from '../repos/exercise';
+import { workoutRepo } from '../repos/workout';
 import { openSqlJsDb, type SqlJsDb } from '../sqljs';
 import { exportAll } from './exportData';
 import { importAll, validateBackup } from './importData';
+import { BACKUP_TABLES } from './schema';
+
+/** A minimal valid envelope: every table present, one profile row, plus the given rows. */
+const envelope = (partial: Record<string, unknown[]>) => {
+  const data: Record<string, unknown[]> = Object.fromEntries(BACKUP_TABLES.map((t) => [t.name, []]));
+  data.profile = [{ id: 1, name: 'A', dob: '1990-01-01', height_cm: 170, sex: 'F', language: 'en', report_calendar: 'gregorian', training_score_bias: 0.5, cardio_target_weekly: 300, notify_time: '09:00', notify_enabled: 1, reduced_motion: 0, tutorial_seen: 0, created_local_date: '2026-09-01', created_at: 't', updated_at: 't' }];
+  return { format: 'fittrack-backup', version: 1, schemaVersion: 1, data: { ...data, ...partial } };
+};
 
 let db: SqlJsDb;
 beforeEach(async () => {
@@ -68,9 +78,17 @@ describe('export / validate / import', () => {
     expect(validateBackup({ format: 'other' })).toMatchObject({ ok: false });
     expect(validateBackup({ format: 'fittrack-backup', version: 99, schemaVersion: 1, data: {} })).toMatchObject({ ok: false });
     expect(validateBackup({ format: 'fittrack-backup', version: 1, schemaVersion: 99, data: {} })).toMatchObject({ ok: false });
-    const v = validateBackup({ format: 'fittrack-backup', version: 1, schemaVersion: 1, data: { nope: [], checkin: [{ local_date: 'x', bogus: 1, created_at: 't', updated_at: 't' }] } });
+    const v = validateBackup(envelope({ nope: [], checkin: [{ local_date: 'x', bogus: 1, created_at: 't', updated_at: 't' }] }));
     expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.errors.join('\n')).toMatch(/Unknown table "nope"[\s\S]*unknown column "bogus"/);
+    if (!v.ok) expect(v.errors.join('\n')).toMatch(/Unknown table "nope"[\s\S]*unknown column "bogus"[\s\S]*local_date must be a date/);
+  });
+
+  it('requires every table and exactly one profile row (R02)', () => {
+    const missing = validateBackup({ format: 'fittrack-backup', version: 1, schemaVersion: 1, data: {} });
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) expect(missing.errors).toContain('profile: table missing');
+    const twoProfiles = validateBackup(envelope({ profile: [envelope({}).data.profile![0], { ...(envelope({}).data.profile![0] as object), id: 1 }] }));
+    expect(twoProfiles.ok).toBe(false);
   });
 
   it('reports type, range, enum, duplicate-key and dangling-reference errors', async () => {
@@ -89,12 +107,47 @@ describe('export / validate / import', () => {
     }
   });
 
-  it('rejects a completed workout with no performed entry (R03 at import)', () => {
-    const base = { format: 'fittrack-backup', version: 1, schemaVersion: 1 } as const;
+  it('rejects a completed workout with no performed entry, using the revision tracking mode (R03)', () => {
     const w = { id: 'w1', status: 'completed', started_at: 't', completed_at: 't', local_date: '2026-09-01', tz_name: 'UTC', source_workout_id: null, notes: null, created_at: 't', updated_at: 't' };
-    const bad = validateBackup({ ...base, data: { workout: [w] } });
+    const bad = validateBackup(envelope({ workout: [w] }));
     expect(bad.ok).toBe(false);
     if (!bad.ok) expect(bad.errors[0]).toMatch(/completed but has no performed entry/);
+
+    const ex = { id: 'e1', name: 'Squat', search_key: 'squat', type: 'resistance', tracking_mode: 'weighted', equipment: 'barbell', increment_kg: 2.5, rep_min: 5, rep_max: 8, benchmark: 'squat', archived: 0, created_at: 't', updated_at: 't' };
+    const rev = { id: 'r1', exercise_id: 'e1', revision: 1, type: 'resistance', tracking_mode: 'weighted', equipment: 'barbell', benchmark: 'squat', muscles_json: '[["quads","primary"]]', created_at: 't' };
+    const we = { id: 'we1', workout_id: 'w1', position: 0, exercise_id: 'e1', exercise_revision_id: 'r1', created_at: 't', updated_at: 't' };
+    const set = (over: object) => ({ id: 's1', workout_exercise_id: 'we1', position: 0, set_type: 'working', planned_reps: null, planned_load_kg: null, planned_seconds: null, reps: 5, load_kg: null, seconds: null, rpe: 8, excluded_from_estimates: 0, created_at: 't', updated_at: 't', ...over });
+    // reps without load is NOT performed for a weighted exercise (same predicate as the app).
+    const noLoad = validateBackup(envelope({ exercise: [ex], exercise_revision: [rev], workout: [w], workout_exercise: [we], set_entry: [set({})] }));
+    expect(noLoad.ok).toBe(false);
+    const ok = validateBackup(envelope({ exercise: [ex], exercise_revision: [rev], workout: [w], workout_exercise: [we], set_entry: [set({ load_kg: 100 })] }));
+    expect(ok.ok).toBe(true);
+    // Embedded JSON and entry types are checked too.
+    const alienMuscle = validateBackup(envelope({ exercise: [ex], exercise_revision: [{ ...rev, muscles_json: '[["wings","primary"]]' }], workout: [w], workout_exercise: [we], set_entry: [set({ load_kg: 100 })] }));
+    expect(alienMuscle.ok).toBe(false);
+    if (!alienMuscle.ok) expect(alienMuscle.errors[0]).toMatch(/muscles_json has unknown muscle wings/);
+    const cardioOnLift = validateBackup(envelope({ exercise: [ex], exercise_revision: [rev], workout: [w], workout_exercise: [we], set_entry: [set({ load_kg: 100 })], cardio_entry: [{ id: 'c1', workout_exercise_id: 'we1', planned_duration_min: null, duration_min: 30, avg_hr: null, hr_flag: 0, created_at: 't', updated_at: 't' }] }));
+    expect(cardioOnLift.ok).toBe(false);
+    if (!cardioOnLift.ok) expect(cardioOnLift.errors[0]).toMatch(/belongs to a non-cardio entry/);
+    const halfRep = validateBackup(envelope({ exercise: [ex], exercise_revision: [rev], workout: [w], workout_exercise: [we], set_entry: [set({ load_kg: 100, reps: 5.5 })] }));
+    expect(halfRep.ok).toBe(false);
+  });
+
+  it('restores a repeated workout whatever the row order (R01)', async () => {
+    const squat = await exerciseRepo.create(db, { name: 'Front squat', type: 'resistance', trackingMode: 'weighted', equipment: 'barbell', muscles: [{ muscle: 'quads', role: 'primary' }] });
+    const w1 = await workoutRepo.createDraft(db, { localDate: '2026-09-10', tzName: 'UTC' });
+    const e1 = await workoutRepo.addEntry(db, w1.id, squat.id);
+    await workoutRepo.addSet(db, e1.id, { reps: 5, loadKg: 100, rpe: 8 });
+    await workoutRepo.complete(db, w1.id);
+    const w2 = await workoutRepo.repeat(db, w1.id, { localDate: '2026-09-12', tzName: 'UTC' });
+    const env = await exportAll(db);
+    // Force the child before its source.
+    env.data.workout!.sort((a) => (a.id === w2.id ? -1 : 1));
+    expect(env.data.workout![0]!.source_workout_id).toBe(w1.id);
+    const target = await openSqlJsDb();
+    await migrate(target, MIGRATIONS);
+    await importAll(target, env);
+    expect((await workoutRepo.get(target, w2.id))!.sourceWorkoutId).toBe(w1.id);
   });
 
   it('a failing import leaves the existing data untouched', async () => {
@@ -107,9 +160,9 @@ describe('export / validate / import', () => {
 
   it('self-references inside workout are validated after the table is read', () => {
     const base = { status: 'draft', started_at: 't', completed_at: null, local_date: '2026-09-01', tz_name: 'UTC', notes: null, created_at: 't', updated_at: 't' };
-    const ok = validateBackup({ format: 'fittrack-backup', version: 1, schemaVersion: 1, data: { workout: [{ id: 'w2', source_workout_id: 'w1', ...base }, { id: 'w1', source_workout_id: null, ...base }] } });
+    const ok = validateBackup(envelope({ workout: [{ id: 'w2', source_workout_id: 'w1', ...base }, { id: 'w1', source_workout_id: null, ...base }] }));
     expect(ok.ok).toBe(true);
-    const bad = validateBackup({ format: 'fittrack-backup', version: 1, schemaVersion: 1, data: { workout: [{ id: 'w2', source_workout_id: 'w9', ...base }] } });
+    const bad = validateBackup(envelope({ workout: [{ id: 'w2', source_workout_id: 'w9', ...base }] }));
     expect(bad.ok).toBe(false);
   });
 });

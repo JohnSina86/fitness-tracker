@@ -22,11 +22,13 @@ export function HelpScreen() {
     <div className="screen stack">
       <h1>{t('help.title')}</h1>
       <p>{t('help.intro')}</p>
-      <nav className="row">
-        {topics.map((k) => <a key={k} href={`#help-${k}`} className="chip">{t(`help.topics.${k}.title`)}</a>)}
-        <a href="#help-formulas" className="chip">{t('help.formulas.title')}</a>
-        <a href="#help-glossary" className="chip">{t('help.glossary.title')}</a>
-        <a href="#help-privacy" className="chip">{t('help.privacy.title')}</a>
+      {/* Buttons, not `href="#…"` anchors: the app uses a hash router, so a bare hash would be routed (to Home), not scrolled. */}
+      <nav className="row" aria-label={t('help.title')}>
+        {[...topics, 'formulas', 'glossary', 'privacy'].map((k) => (
+          <button key={k} type="button" className="chip" onClick={() => document.getElementById(`help-${k}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+            {k === 'formulas' || k === 'glossary' || k === 'privacy' ? t(`help.${k}.title`) : t(`help.topics.${k}.title`)}
+          </button>
+        ))}
       </nav>
 
       {topics.map((k) => (

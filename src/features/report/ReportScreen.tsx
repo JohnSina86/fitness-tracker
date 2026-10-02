@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { useDb } from '@/app/db';
 import { useProfile } from '@/app/profileStore';
 import type { StoredReport } from '@/db/repos/report';
@@ -83,7 +84,15 @@ function ReportCard({ report, previous, lang }: { report: StoredReport; previous
             {res.strength.lifts.map((l) => (
               <tr key={l.benchmark}>
                 <td>{t(`exercise.benchmarks.${l.benchmark}`)}</td>
-                <td dir="ltr">{fmtNum(l.e1rm, lang, 1)} {t('common.kg')} <small className="muted">{t(`report.kinds.${l.kind}`)}</small></td>
+                <td dir="ltr">
+                  {fmtNum(l.e1rm, lang, 1)} {t('common.kg')} <small className="muted">{t(`report.kinds.${l.kind}`)}</small>
+                  {l.source && (
+                    <div className="hint" dir={lang === 'fa' ? 'rtl' : 'ltr'}>
+                      {t('report.liftSource', { date: fmtDate(l.source.date, report.calendar, lang), load: fmtNum(l.source.loadKg, lang, 1), reps: fmtNum(l.source.reps, lang), rpe: fmtNum(l.source.rpe, lang, 1) })}{' '}
+                      <Link to={`/workouts/${l.source.workoutId}`}>{t('report.openWorkout')}</Link>
+                    </div>
+                  )}
+                </td>
                 <td dir="ltr">{l.ratio === null ? '—' : `${fmtNum(l.ratio, lang, 2)} / ${fmtNum(l.target, lang, 2)}`}</td>
                 <td dir="ltr">{l.index === null ? '—' : fmtNum(l.index, lang)}</td>
               </tr>
@@ -91,6 +100,7 @@ function ReportCard({ report, previous, lang }: { report: StoredReport; previous
           </tbody>
         </table>
       )}
+      {res.strength.lifts.length > 0 && <p className="hint">{t('report.excludeHint')}</p>}
       {res.strength.bodyweight && (
         <p className="hint">
           {t('report.bodyweight', { kg: fmtNum(res.strength.bodyweight.value, lang, 1), n: fmtNum(res.strength.bodyweight.weighIns, lang) })}
@@ -106,6 +116,9 @@ function ReportCard({ report, previous, lang }: { report: StoredReport; previous
         </p>
       ) : (
         <p className="muted">{t('common.notEnoughData')}: {res.cardio.component.reasons.map((r) => t(`report.reasons.${r}`)).join(', ')}</p>
+      )}
+      {res.cardio.sessions.some((s) => s.flagged) && (
+        <p className="hint" role="status">{t('report.hrFlagged', { n: fmtNum(res.cardio.sessions.filter((s) => s.flagged).length, lang) })}</p>
       )}
       <p className="hint">{t('report.cardioNote')}</p>
 

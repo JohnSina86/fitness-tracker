@@ -1,29 +1,19 @@
+import { isPerformedCardio, isPerformedSet } from '@/domain/performed';
+import type { SetType, TrackingMode } from '@/domain/types';
 import { MIGRATIONS } from '../migrations';
 import type { Db } from '../types';
 import type { BackupEnvelope, Row } from './exportData';
-import { BACKUP_FORMAT, BACKUP_TABLES, BACKUP_VERSION, type ColumnSpec } from './schema';
+import { BACKUP_FORMAT, BACKUP_TABLES, BACKUP_VERSION, checkValue } from './schema';
 
 export type Validation = { ok: true; envelope: BackupEnvelope; counts: Record<string, number> } | { ok: false; errors: string[] };
 
 const MAX_ERRORS = 20;
 
-function checkValue(v: unknown, spec: ColumnSpec): string | null {
-  if (v === null || v === undefined) return spec.nullable ? null : 'is null';
-  if (spec.type === 'text') {
-    if (typeof v !== 'string') return 'must be text';
-    if (spec.enum && !spec.enum.includes(v)) return `must be one of ${spec.enum.join('|')}`;
-    return null;
-  }
-  if (typeof v !== 'number' || !Number.isFinite(v)) return 'must be a number';
-  if (spec.type === 'int' && !Number.isInteger(v)) return 'must be an integer';
-  if (spec.range && (v < spec.range[0] || v > spec.range[1])) return `must be within ${spec.range[0]}..${spec.range[1]}`;
-  return null;
-}
-
 /**
- * Validates the whole file: envelope, table shapes, column types/ranges,
- * primary-key uniqueness, foreign-key references and the cross-row rules the
- * database cannot express. Nothing touches the DB.
+ * Validates the whole file: envelope, table inventory, table shapes, column
+ * types/ranges/dates/embedded JSON, primary-key uniqueness, foreign-key
+ * references and the cross-row rules the database cannot express. Nothing
+ * touches the DB.
  */
 export function validateBackup(input: unknown): Validation {
   const errors: string[] = [];
@@ -48,12 +38,13 @@ export function validateBackup(input: unknown): Validation {
   const counts: Record<string, number> = {};
 
   for (const t of BACKUP_TABLES) {
-    const rows = data[t.name] ?? [];
+    const rows = data[t.name];
     if (!Array.isArray(rows)) {
-      err(`${t.name}: not an array`);
+      err(rows === undefined ? `${t.name}: table missing` : `${t.name}: not an array`);
       continue;
     }
     counts[t.name] = rows.length;
+    if (t.name === 'profile' && rows.length !== 1) err(`profile: must have exactly one row (has ${rows.length})`);
     const pks = new Set<string>();
     pkSets.set(t.name, pks);
     const colNames = Object.keys(t.columns);
@@ -85,28 +76,41 @@ export function validateBackup(input: unknown): Validation {
     }
   }
 
-  // Cross-row rule: a completed workout must contain at least one performed entry.
   if (!errors.length) crossRowChecks(data as Record<string, Row[]>, err);
 
   if (errors.length) return { ok: false, errors };
   return { ok: true, envelope: env as BackupEnvelope, counts };
 }
 
+/**
+ * Rules the schema cannot express, applied with the same predicate the app
+ * uses: an entry's revision decides its tracking mode; set rows belong only to
+ * non-cardio entries and cardio rows only to cardio entries; a completed
+ * workout must contain at least one performed entry.
+ */
 function crossRowChecks(data: Record<string, Row[]>, err: (m: string) => void) {
+  const modeByRevision = new Map<string, TrackingMode>();
+  for (const r of data.exercise_revision ?? []) modeByRevision.set(String(r.id), r.tracking_mode as TrackingMode);
+  const modeByEntry = new Map<string, TrackingMode>();
   const weByWorkout = new Map<string, string[]>();
   for (const we of data.workout_exercise ?? []) {
+    modeByEntry.set(String(we.id), modeByRevision.get(String(we.exercise_revision_id)) ?? 'weighted');
     const list = weByWorkout.get(String(we.workout_id)) ?? [];
     list.push(String(we.id));
     weByWorkout.set(String(we.workout_id), list);
   }
   const performedWe = new Set<string>();
-  for (const s of data.set_entry ?? []) {
-    if (s.set_type === 'working' && s.reps !== null && s.reps !== undefined) performedWe.add(String(s.workout_exercise_id));
-    if (s.set_type === 'working' && s.seconds !== null && s.seconds !== undefined) performedWe.add(String(s.workout_exercise_id));
-  }
-  for (const c of data.cardio_entry ?? []) {
-    if (c.duration_min !== null && c.duration_min !== undefined) performedWe.add(String(c.workout_exercise_id));
-  }
+  (data.set_entry ?? []).forEach((s, i) => {
+    const mode = modeByEntry.get(String(s.workout_exercise_id))!;
+    if (mode === 'cardio') return err(`set_entry[${i}] belongs to a cardio entry`);
+    const like = { setType: s.set_type as SetType, reps: s.reps as number | null, loadKg: s.load_kg as number | null, seconds: s.seconds as number | null };
+    if (isPerformedSet(mode, like)) performedWe.add(String(s.workout_exercise_id));
+  });
+  (data.cardio_entry ?? []).forEach((c, i) => {
+    const mode = modeByEntry.get(String(c.workout_exercise_id))!;
+    if (mode !== 'cardio') return err(`cardio_entry[${i}] belongs to a non-cardio entry`);
+    if (isPerformedCardio({ durationMin: c.duration_min as number | null })) performedWe.add(String(c.workout_exercise_id));
+  });
   (data.workout ?? []).forEach((w, i) => {
     if (w.status !== 'completed') return;
     const entries = weByWorkout.get(String(w.id)) ?? [];
@@ -116,9 +120,11 @@ function crossRowChecks(data: Record<string, Row[]>, err: (m: string) => void) {
 
 /**
  * Replaces all data with the backup in ONE transaction. Any failure rolls back
- * and leaves the existing data untouched. Imported reports are untrusted
- * caches and are marked `stale` so they are recomputed on next open. The
- * caller is responsible for the pre-import safety export.
+ * and leaves the existing data untouched. Workouts are inserted without their
+ * `source_workout_id` and linked afterwards, because the export orders rows by
+ * id and a repeat can sort before its source (the FK is immediate). Imported
+ * reports are untrusted caches and are marked `stale` so they are recomputed
+ * on next open. The caller is responsible for the pre-import safety export.
  */
 export async function importAll(db: Db, envelope: BackupEnvelope): Promise<void> {
   await db.tx(async (t) => {
@@ -127,7 +133,14 @@ export async function importAll(db: Db, envelope: BackupEnvelope): Promise<void>
       const rows = envelope.data[table.name] ?? [];
       const cols = Object.keys(table.columns);
       const sql = `INSERT INTO ${table.name} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`;
-      for (const row of rows) await t.run(sql, cols.map((c) => (row as Row)[c] ?? null));
+      const deferred = table.name === 'workout' ? 'source_workout_id' : null;
+      for (const row of rows) await t.run(sql, cols.map((c) => (c === deferred ? null : ((row as Row)[c] ?? null))));
+      if (deferred) {
+        for (const row of rows) {
+          const src = (row as Row)[deferred];
+          if (src !== null && src !== undefined) await t.run('UPDATE workout SET source_workout_id = ? WHERE id = ?', [src, (row as Row).id!]);
+        }
+      }
     }
     await t.run("UPDATE report SET state = 'stale', updated_at = ? WHERE state <> 'stale'", [new Date().toISOString()]);
   });

@@ -5,21 +5,85 @@ import { useDb } from '@/app/db';
 import { useProfile } from '@/app/profileStore';
 import type { Exercise } from '@/db/repos/exercise';
 import { workoutRepo, WorkoutError, hasPerformedEntry, type SetEntry, type SetPatch, type Workout, type WorkoutEntry } from '@/db/repos/workout';
+import type { Db } from '@/db/types';
 import { isPerformedSet } from '@/domain/performed';
 import { suggestNext, type Suggestion } from '@/domain/progression';
 import { parseLocalizedNumber, toPersianDigits } from '@/domain/numberInput';
-import type { Language, SetType } from '@/domain/types';
+import { ageAt, hrMaxTanaka } from '@/domain/trimp';
+import type { Language, SetType, TrackingMode } from '@/domain/types';
 import { fmtDate, fmtNum } from '@/i18n/format';
 import { ExercisePicker } from './ExercisePicker';
 
 const RPE_VALUES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const SET_TYPES: SetType[] = ['working', 'warmup', 'drop', 'backoff'];
+const AUTOSAVE_MS = 300;
 
 /**
- * The logger. Every edit is persisted immediately (draft autosave); the screen
- * re-reads the workout after each write so what you see is what is stored.
- * Planned values (from "repeat") are shown beside the inputs, never copied into
- * actuals until the user taps "use plan".
+ * Pending set edits, managed in one place: typed values are debounced per set,
+ * merged, and can be flushed (before Finish), cancelled (when the set is
+ * removed) or folded into an explicit action ("use plan"). Failures surface
+ * through `onError` instead of vanishing in a timer.
+ */
+class SetAutosave {
+  private pending = new Map<string, { timer: ReturnType<typeof setTimeout>; patch: SetPatch }>();
+  constructor(
+    private db: Db,
+    private onSaved: () => Promise<void>,
+    private onError: (e: unknown) => void,
+  ) {}
+
+  queue(setId: string, patch: SetPatch): void {
+    const prev = this.pending.get(setId);
+    if (prev) clearTimeout(prev.timer);
+    const merged = { ...prev?.patch, ...patch };
+    this.pending.set(setId, { patch: merged, timer: setTimeout(() => void this.commit(setId).then(this.onSaved), AUTOSAVE_MS) });
+  }
+
+  /** Writes one set's pending patch now (no-op if nothing is pending). */
+  async commit(setId: string): Promise<void> {
+    const p = this.pending.get(setId);
+    if (!p) return;
+    clearTimeout(p.timer);
+    this.pending.delete(setId);
+    try {
+      await workoutRepo.updateSet(this.db, setId, p.patch);
+    } catch (e) {
+      this.onError(e);
+    }
+  }
+
+  /** Takes a set's pending patch without writing it (the caller folds it into its own write). */
+  take(setId: string): SetPatch {
+    const p = this.pending.get(setId);
+    if (!p) return {};
+    clearTimeout(p.timer);
+    this.pending.delete(setId);
+    return p.patch;
+  }
+
+  cancel(setId: string): void {
+    this.take(setId);
+  }
+
+  async flush(): Promise<void> {
+    for (const id of [...this.pending.keys()]) await this.commit(id);
+  }
+
+  /** On unmount: write what is pending without waiting for the screen. */
+  flushDetached(): void {
+    for (const [id, p] of this.pending) {
+      clearTimeout(p.timer);
+      void workoutRepo.updateSet(this.db, id, p.patch).catch(() => undefined);
+    }
+    this.pending.clear();
+  }
+}
+
+/**
+ * The logger. Every edit is persisted (draft autosave); the screen re-reads the
+ * workout after each write so what you see is what is stored. Planned values
+ * (from "repeat") are shown beside the inputs, never copied into actuals until
+ * the user taps "use plan".
  */
 export function WorkoutScreen() {
   const { t } = useTranslation();
@@ -34,6 +98,8 @@ export function WorkoutScreen() {
   const [error, setError] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<Record<string, Suggestion | null>>({});
 
+  const describeError = useCallback((e: unknown) => (e instanceof WorkoutError ? t(`workout.errors.${e.code}`) : String(e)), [t]);
+
   const refresh = useCallback(async () => {
     if (!id) return;
     const next = await workoutRepo.get(db, id);
@@ -43,11 +109,19 @@ export function WorkoutScreen() {
       for (const e of next.entries) {
         if (e.exercise.trackingMode === 'cardio') continue;
         const last = await workoutRepo.lastSession(db, e.exerciseId, next.status === 'draft' ? undefined : next.localDate);
-        s[e.id] = last ? suggestNext({ mode: e.exercise.trackingMode, incrementKg: e.exercise.incrementKg, repMin: e.exercise.repMin, repMax: e.exercise.repMax }, last.sets) : null;
+        // A suggestion only applies when the last session was logged under the same tracking mode.
+        s[e.id] = last && last.mode === e.exercise.trackingMode ? suggestNext({ mode: e.exercise.trackingMode, incrementKg: e.exercise.incrementKg, repMin: e.exercise.repMin, repMax: e.exercise.repMax }, last.sets) : null;
       }
       setSuggestions(s);
     }
   }, [db, id]);
+
+  const autosave = useRef<SetAutosave | null>(null);
+  if (!autosave.current) autosave.current = new SetAutosave(db, refresh, (e) => setError(describeError(e)));
+  useEffect(() => {
+    const a = autosave.current!;
+    return () => a.flushDetached();
+  }, []);
 
   useEffect(() => {
     void refresh();
@@ -57,21 +131,35 @@ export function WorkoutScreen() {
   if (w === null) return <div className="screen"><p>{t('workout.notFound')}</p></div>;
 
   const isDraft = w.status === 'draft';
+  const save = autosave.current;
 
-  const addExercise = async (ex: Exercise) => {
-    setPicking(false);
-    const entry = await workoutRepo.addEntry(db, w.id, ex.id);
-    if (ex.trackingMode !== 'cardio') await workoutRepo.addSet(db, entry.id, { setType: 'working' });
+  const guarded = async (action: () => Promise<void>) => {
+    setError(null);
+    try {
+      await action();
+    } catch (e) {
+      setError(describeError(e));
+    }
     await refresh();
+  };
+
+  const addExercise = (ex: Exercise) => {
+    setPicking(false);
+    void guarded(async () => {
+      const entry = await workoutRepo.addEntry(db, w.id, ex.id);
+      if (ex.trackingMode !== 'cardio') await workoutRepo.addSet(db, entry.id, { setType: 'working' });
+    });
   };
 
   const complete = async () => {
     setError(null);
     try {
+      await save.flush(); // typed values first, then validate the stored workout
       await workoutRepo.complete(db, w.id);
       navigate('/workouts', { replace: true, state: { finished: true } });
     } catch (e) {
-      setError(e instanceof WorkoutError ? t(`workout.errors.${e.code}`) : String(e));
+      setError(describeError(e));
+      await refresh();
     }
   };
 
@@ -90,11 +178,11 @@ export function WorkoutScreen() {
       {w.sourceWorkoutId && <p className="hint">{t('workout.repeatedFrom')}</p>}
 
       {w.entries.map((entry) => (
-        <EntryCard key={entry.id} entry={entry} lang={lang} editable suggestion={suggestions[entry.id] ?? null} onChange={refresh} />
+        <EntryCard key={entry.id} entry={entry} workout={w} lang={lang} dob={profile.dob} suggestion={suggestions[entry.id] ?? null} autosave={save} run={guarded} />
       ))}
 
       {picking ? (
-        <ExercisePicker onPick={(ex) => void addExercise(ex)} onClose={() => setPicking(false)} />
+        <ExercisePicker onPick={addExercise} onClose={() => setPicking(false)} />
       ) : (
         <button type="button" className="cyber-btn ghost" onClick={() => setPicking(true)}>{t('workout.addExercise')}</button>
       )}
@@ -117,29 +205,35 @@ export function WorkoutScreen() {
   );
 }
 
-function EntryCard({ entry, lang, editable, suggestion, onChange }: { entry: WorkoutEntry; lang: Language; editable: boolean; suggestion: Suggestion | null; onChange: () => Promise<void> }) {
+type Run = (action: () => Promise<void>) => Promise<void>;
+
+function EntryCard({ entry, workout, lang, dob, suggestion, autosave, run }: { entry: WorkoutEntry; workout: Workout; lang: Language; dob: string; suggestion: Suggestion | null; autosave: SetAutosave; run: Run }) {
   const { t } = useTranslation();
   const db = useDb();
   const mode = entry.exercise.trackingMode;
 
-  const addSet = async () => {
-    const last = entry.sets[entry.sets.length - 1];
-    await workoutRepo.addSet(db, entry.id, {
-      setType: 'working',
-      plannedReps: last?.plannedReps ?? suggestion?.reps ?? null,
-      plannedLoadKg: last?.plannedLoadKg ?? suggestion?.loadKg ?? null,
-      plannedSeconds: last?.plannedSeconds ?? suggestion?.seconds ?? null,
+  const addSet = () =>
+    run(async () => {
+      const last = entry.sets[entry.sets.length - 1];
+      await workoutRepo.addSet(db, entry.id, {
+        setType: 'working',
+        plannedReps: last?.plannedReps ?? suggestion?.reps ?? null,
+        plannedLoadKg: last?.plannedLoadKg ?? suggestion?.loadKg ?? null,
+        plannedSeconds: last?.plannedSeconds ?? suggestion?.seconds ?? null,
+      });
     });
-    await onChange();
-  };
+
+  const removeEntry = () =>
+    run(async () => {
+      for (const s of entry.sets) autosave.cancel(s.id);
+      await workoutRepo.removeEntry(db, entry.id);
+    });
 
   return (
     <section className="cyber-card quiet stack entry">
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h3 style={{ margin: 0 }}>{entry.exercise.name}</h3>
-        {editable && (
-          <button type="button" className="cyber-btn ghost small" aria-label={t('workout.removeExercise')} onClick={() => void workoutRepo.removeEntry(db, entry.id).then(onChange)}>✕</button>
-        )}
+        <button type="button" className="cyber-btn ghost small" aria-label={t('workout.removeExercise')} onClick={() => void removeEntry()}>✕</button>
       </div>
       {suggestion && (
         <p className="hint">
@@ -148,7 +242,7 @@ function EntryCard({ entry, lang, editable, suggestion, onChange }: { entry: Wor
       )}
 
       {mode === 'cardio' ? (
-        <CardioEditor entry={entry} lang={lang} onChange={onChange} />
+        <CardioEditor entry={entry} workoutDate={workout.localDate} dob={dob} lang={lang} run={run} />
       ) : (
         <>
           <div className="sets">
@@ -161,10 +255,10 @@ function EntryCard({ entry, lang, editable, suggestion, onChange }: { entry: Wor
               <span />
             </div>
             {entry.sets.map((s, i) => (
-              <SetRow key={s.id} index={i} set={s} mode={mode} lang={lang} onChange={onChange} />
+              <SetRow key={s.id} index={i} set={s} mode={mode} benchmark={entry.exercise.benchmark !== null} lang={lang} autosave={autosave} run={run} />
             ))}
           </div>
-          {editable && <button type="button" className="cyber-btn ghost" onClick={() => void addSet()}>{t('workout.addSet')}</button>}
+          <button type="button" className="cyber-btn ghost" onClick={() => void addSet()}>{t('workout.addSet')}</button>
           <p className="hint">{t('workout.rpeHelp')}</p>
         </>
       )}
@@ -172,33 +266,34 @@ function EntryCard({ entry, lang, editable, suggestion, onChange }: { entry: Wor
   );
 }
 
-function SetRow({ index, set, mode, lang, onChange }: { index: number; set: SetEntry; mode: string; lang: Language; onChange: () => Promise<void> }) {
+function SetRow({ index, set, mode, benchmark, lang, autosave, run }: { index: number; set: SetEntry; mode: TrackingMode; benchmark: boolean; lang: Language; autosave: SetAutosave; run: Run }) {
   const { t } = useTranslation();
   const db = useDb();
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pending = useRef<SetPatch>({});
+  const save = (patch: SetPatch) => autosave.queue(set.id, patch);
 
-  const save = (patch: SetPatch) => {
-    pending.current = { ...pending.current, ...patch };
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      const p = pending.current;
-      pending.current = {};
-      void workoutRepo.updateSet(db, set.id, p).then(onChange);
-    }, 300);
-  };
-
-  const usePlan = async () => {
-    await workoutRepo.updateSet(db, set.id, {
-      ...(set.plannedLoadKg !== null ? { loadKg: set.plannedLoadKg } : {}),
-      ...(set.plannedReps !== null ? { reps: set.plannedReps } : {}),
-      ...(set.plannedSeconds !== null ? { seconds: set.plannedSeconds } : {}),
+  // "Use plan" is the later, explicit action: it wins over a value typed a moment ago,
+  // but other pending fields (RPE, set type) are kept and written in the same update.
+  const usePlan = () =>
+    run(async () => {
+      const typed = autosave.take(set.id);
+      await workoutRepo.updateSet(db, set.id, {
+        ...typed,
+        ...(set.plannedLoadKg !== null ? { loadKg: set.plannedLoadKg } : {}),
+        ...(set.plannedReps !== null ? { reps: set.plannedReps } : {}),
+        ...(set.plannedSeconds !== null ? { seconds: set.plannedSeconds } : {}),
+      });
     });
-    await onChange();
-  };
+
+  const removeSet = () =>
+    run(async () => {
+      autosave.cancel(set.id);
+      await workoutRepo.removeSet(db, set.id);
+    });
+
+  const toggleExcluded = () => run(() => workoutRepo.updateSet(db, set.id, { excludedFromEstimates: !set.excludedFromEstimates }).then(() => undefined));
 
   const hasPlan = set.plannedLoadKg !== null || set.plannedReps !== null || set.plannedSeconds !== null;
-  const performed = isPerformedSet(mode as never, set);
+  const performed = isPerformedSet(mode, set);
   const isHold = mode === 'hold';
 
   return (
@@ -208,57 +303,91 @@ function SetRow({ index, set, mode, lang, onChange }: { index: number; set: SetE
         {SET_TYPES.map((st) => <option key={st} value={st}>{t(`workout.setTypes.${st}`)}</option>)}
       </select>
       {isHold ? (
-        <NumInput value={set.seconds} planned={set.plannedSeconds} lang={lang} label={t('common.sec')} onChange={(v) => save({ seconds: v })} />
+        <NumInput value={set.seconds} planned={set.plannedSeconds} lang={lang} label={t('common.sec')} integer onChange={(v) => save({ seconds: v })} />
       ) : (
         <NumInput value={set.loadKg} planned={set.plannedLoadKg} lang={lang} label={t('common.kg')} onChange={(v) => save({ loadKg: v })} />
       )}
-      {!isHold && <NumInput value={set.reps} planned={set.plannedReps} lang={lang} label={t('workout.reps')} onChange={(v) => save({ reps: v })} />}
+      {!isHold && <NumInput value={set.reps} planned={set.plannedReps} lang={lang} label={t('workout.reps')} integer onChange={(v) => save({ reps: v })} />}
       <select className="cyber-input compact" value={set.rpe ?? ''} aria-label="RPE" onChange={(e) => save({ rpe: e.target.value === '' ? null : Number(e.target.value) })}>
         <option value="">–</option>
         {RPE_VALUES.map((r) => <option key={r} value={r}>{lang === 'fa' ? toPersianDigits(r) : r}</option>)}
       </select>
       <div className="row">
         {hasPlan && !performed && <button type="button" className="cyber-btn ghost small" onClick={() => void usePlan()} aria-label={t('workout.usePlan')}>↓ {t('workout.usePlanShort')}</button>}
-        <button type="button" className="cyber-btn ghost small" aria-label={t('workout.removeSet')} onClick={() => void workoutRepo.removeSet(db, set.id).then(onChange)}>✕</button>
+        {benchmark && performed && set.setType === 'working' && (
+          <button type="button" className={`cyber-btn ghost small ${set.excludedFromEstimates ? 'active' : ''}`} aria-pressed={set.excludedFromEstimates} title={t('workout.excludeFromEstimates')} aria-label={t('workout.excludeFromEstimates')} onClick={() => void toggleExcluded()}>
+            {set.excludedFromEstimates ? t('workout.excludedShort') : t('workout.excludeShort')}
+          </button>
+        )}
+        <button type="button" className="cyber-btn ghost small" aria-label={t('workout.removeSet')} onClick={() => void removeSet()}>✕</button>
       </div>
     </div>
   );
 }
 
-/** Compact numeric input: shows the planned value as placeholder, accepts Persian digits. */
-function NumInput({ value, planned, lang, label, onChange }: { value: number | null; planned: number | null; lang: Language; label: string; onChange: (v: number | null) => void }) {
-  const [text, setText] = useState(value === null ? '' : lang === 'fa' ? toPersianDigits(value) : String(value));
+/**
+ * Compact numeric input: shows the planned value as placeholder, accepts
+ * Persian digits. A value the store would refuse (negative, or a fraction
+ * where an integer is required) is marked invalid and never sent, so the
+ * field cannot show as recorded what was not saved.
+ */
+function NumInput({ value, planned, lang, label, integer, onChange }: { value: number | null; planned: number | null; lang: Language; label: string; integer?: boolean; onChange: (v: number | null) => void }) {
+  const { t } = useTranslation();
+  const fmt = (v: number | null) => (v === null ? '' : lang === 'fa' ? toPersianDigits(v) : String(v));
+  const [text, setText] = useState(fmt(value));
+  const [invalid, setInvalid] = useState(false);
   useEffect(() => {
-    setText(value === null ? '' : lang === 'fa' ? toPersianDigits(value) : String(value));
+    setText(fmt(value));
+    setInvalid(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, lang]);
   return (
     <input
       className="cyber-input compact"
-      inputMode="decimal"
+      inputMode={integer ? 'numeric' : 'decimal'}
       dir="ltr"
       aria-label={label}
-      placeholder={planned === null ? '' : lang === 'fa' ? toPersianDigits(planned) : String(planned)}
+      aria-invalid={invalid || undefined}
+      title={invalid ? (integer ? t('workout.wholeNumber') : t('workout.invalidNumber')) : undefined}
+      placeholder={fmt(planned)}
       value={text}
       onChange={(e) => {
         setText(e.target.value);
+        if (e.target.value.trim() === '') {
+          setInvalid(false);
+          onChange(null);
+          return;
+        }
         const n = parseLocalizedNumber(e.target.value);
-        if (n !== null || e.target.value.trim() === '') onChange(n);
+        const ok = n !== null && n >= 0 && (!integer || Number.isInteger(n));
+        setInvalid(!ok);
+        if (ok) onChange(n);
       }}
     />
   );
 }
 
-function CardioEditor({ entry, lang, onChange }: { entry: WorkoutEntry; lang: Language; onChange: () => Promise<void> }) {
+function CardioEditor({ entry, workoutDate, dob, lang, run }: { entry: WorkoutEntry; workoutDate: string; dob: string; lang: Language; run: Run }) {
   const { t } = useTranslation();
   const db = useDb();
   const c = entry.cardio;
+  const hrMax = hrMaxTanaka(ageAt(dob, workoutDate));
+  const flagged = c?.avgHr !== null && c?.avgHr !== undefined && c.avgHr > hrMax;
   return (
     <div className="sets">
       <div className="set-head"><span>{t('workout.duration')} ({t('common.min')})</span><span>{t('workout.avgHr')} ({t('common.bpm')})</span></div>
       <div className="set-row cardio">
-        <NumInput value={c?.durationMin ?? null} planned={c?.plannedDurationMin ?? null} lang={lang} label={t('workout.duration')} onChange={(v) => void workoutRepo.setCardio(db, entry.id, { durationMin: v }).then(onChange)} />
-        <NumInput value={c?.avgHr ?? null} planned={null} lang={lang} label={t('workout.avgHr')} onChange={(v) => void workoutRepo.setCardio(db, entry.id, { avgHr: v === null ? null : Math.round(v) }).then(onChange)} />
+        <NumInput value={c?.durationMin ?? null} planned={c?.plannedDurationMin ?? null} lang={lang} label={t('workout.duration')} onChange={(v) => void run(() => workoutRepo.setCardio(db, entry.id, { durationMin: v }).then(() => undefined))} />
+        <NumInput
+          value={c?.avgHr ?? null}
+          planned={null}
+          lang={lang}
+          label={t('workout.avgHr')}
+          integer
+          onChange={(v) => void run(() => workoutRepo.setCardio(db, entry.id, { avgHr: v, hrFlag: v !== null && v > hrMax }).then(() => undefined))}
+        />
       </div>
+      {flagged && <p className="hint" role="status">{t('workout.hrFlagged', { max: fmtNum(Math.round(hrMax), lang) })}</p>}
       <p className="hint">{t('workout.avgHrHint')}</p>
     </div>
   );

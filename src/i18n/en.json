@@ -50,7 +50,7 @@
     "notifications": "Reminders",
     "notifyEnabled": "Daily check-in reminder",
     "notifyTime": "Reminder time",
-    "notifyHint": "Delivered around this time, not exactly.",
+    "notifyHint": "Delivered around this time, not exactly. If the phone is off at reminder time, that day's reminder is skipped (never repeated later); later days are unaffected.",
     "display": "Display",
     "reducedMotion": "Reduce motion",
     "reducedMotionHint": "Turns off glitch and pulse effects on the body model.",
@@ -245,7 +245,13 @@
     "discard": "Discard",
     "confirmDiscard": "Discard this workout?",
     "confirmDelete": "Delete this workout? Reports that used it will be recomputed.",
-    "errors": { "nothing_performed": "Nothing performed yet.", "not_draft": "Already finished.", "not_found": "Not found.", "draft_exists": "A workout is already in progress." }
+    "errors": { "nothing_performed": "Nothing performed yet.", "not_draft": "Already finished.", "not_found": "Not found.", "draft_exists": "A workout is already in progress.", "invalid_value": "That value cannot be stored (whole numbers for reps and seconds, nothing negative, RPE in 0.5 steps)." },
+    "excludeFromEstimates": "Exclude this set from 1RM estimates",
+    "excludeShort": "est ✓",
+    "excludedShort": "est ✕",
+    "wholeNumber": "Whole numbers only",
+    "invalidNumber": "Not a valid number",
+    "hrFlagged": "Above your estimated max HR ({{max}} bpm). The value is kept as typed; the load calculation caps it and the report flags it."
   },
   "report": {
     "title": "Monthly report",
@@ -269,10 +275,14 @@
     "weeklyTrimp": "mean {{n}} TRIMP/week",
     "sessionsWithHr": "{{hr}} of {{total}} sessions had heart rate",
     "cardioNote": "Load (Banister TRIMP from duration and heart rate), not aerobic capacity. 100 = the weekly target in Settings.",
+    "hrFlagged": "{{n}} session(s) had an average HR above your estimated max; the raw value is kept and the load calculation capped it.",
     "trainingScore": "Training Score",
     "biasUsed": "{{s}}% strength / {{c}}% cardio load",
     "withheld": "Withheld",
     "scoreNote": "A product-defined composite of the two indices above using your bias. It is only shown when every weighted part has data.",
+    "liftSource": "from {{date}}: {{load}} kg × {{reps}} @ RPE {{rpe}}",
+    "openWorkout": "open workout",
+    "excludeHint": "Each e1RM names the set it came from. To leave a set out, open that workout and tap \"est ✓\" on the set; the report updates next time it opens.",
     "reasons": {
       "weeks_below_minimum": "At least one counted week had fewer than 2 workout days.",
       "started_mid_month": "The report series started during this month.",

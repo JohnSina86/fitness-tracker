@@ -28,15 +28,24 @@ export function estimateOneRm(set: SetForEstimate): OneRmEstimate | null {
   return { value: loadKg * (1 + effectiveReps / 30), kind: 'estimated' };
 }
 
-/** Best estimate across many sets; a tested max beats a formula estimate of equal value. */
+/**
+ * The one selection rule used everywhere (per entry, per month, per trend point):
+ * a tested single is ground truth and beats any formula estimate, even a higher
+ * one; within the same kind the higher value wins.
+ */
+export function isBetterEstimate(candidate: OneRmEstimate, current: OneRmEstimate | null): boolean {
+  if (!current) return true;
+  const rank = (e: OneRmEstimate) => (e.kind === 'tested' ? 1 : 0);
+  return rank(candidate) > rank(current) || (rank(candidate) === rank(current) && candidate.value > current.value);
+}
+
+/** Best estimate across many sets under `isBetterEstimate`, with the index of the source set. */
 export function bestOneRm(sets: SetForEstimate[]): (OneRmEstimate & { setIndex: number }) | null {
   let best: (OneRmEstimate & { setIndex: number }) | null = null;
   sets.forEach((s, i) => {
     const e = estimateOneRm(s);
     if (!e) return;
-    if (!best || e.value > best.value || (e.value === best.value && e.kind === 'tested')) {
-      best = { ...e, setIndex: i };
-    }
+    if (isBetterEstimate(e, best)) best = { ...e, setIndex: i };
   });
   return best;
 }

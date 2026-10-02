@@ -111,8 +111,6 @@ export const profileRepo = {
   },
 
   async update(db: DbExecutor, patch: ProfilePatch): Promise<Profile> {
-    // Dev diagnostic: unexplained language flips were seen in the browser preview; find the caller.
-    if (import.meta.env.DEV && patch.language !== undefined && typeof console !== 'undefined') console.trace('profile.language ->', patch.language);
     const entries = Object.entries(patch).filter(([, v]) => v !== undefined) as Array<[keyof ProfilePatch, unknown]>;
     if (entries.length) {
       const sets = entries.map(([k]) => `${COLUMNS[k]} = ?`).join(', ');

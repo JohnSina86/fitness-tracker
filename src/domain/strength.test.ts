@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { POLICY } from './policy';
 import { liftIndex, monthBodyweight, strengthComponent } from './strength';
 
 describe('monthBodyweight', () => {
@@ -30,7 +31,7 @@ describe('strengthComponent', () => {
 
   it('averages per-lift indices against app targets', () => {
     const r = strengthComponent({
-      sex: 'M',
+      targets: POLICY.strengthTargets.M,
       bodyweight: bw,
       lifts: [
         { benchmark: 'squat', e1rm: 160, kind: 'estimated' }, // 2.0 / 2.0 → 100
@@ -44,7 +45,7 @@ describe('strengthComponent', () => {
 
   it('uses female targets', () => {
     const r = strengthComponent({
-      sex: 'F',
+      targets: POLICY.strengthTargets.F,
       bodyweight: { ...bw, value: 60 },
       lifts: [
         { benchmark: 'squat', e1rm: 90, kind: 'estimated' }, // 1.5 → 100
@@ -56,7 +57,7 @@ describe('strengthComponent', () => {
 
   it('keeps the best per benchmark, and a tested single beats any estimate', () => {
     const r = strengthComponent({
-      sex: 'M',
+      targets: POLICY.strengthTargets.M,
       bodyweight: bw,
       lifts: [
         { benchmark: 'squat', e1rm: 185, kind: 'estimated' },
@@ -71,14 +72,14 @@ describe('strengthComponent', () => {
 
   it('fewer than 2 lifts → insufficient data, never 0, raw e1RM still returned', () => {
     // 60 / 80 = 0.75 ratio against a 1.5 target → index 50
-    const r = strengthComponent({ sex: 'M', bodyweight: bw, lifts: [{ benchmark: 'bench', e1rm: 60, kind: 'estimated' }] });
+    const r = strengthComponent({ targets: POLICY.strengthTargets.M, bodyweight: bw, lifts: [{ benchmark: 'bench', e1rm: 60, kind: 'estimated' }] });
     expect(r.component).toEqual({ status: 'insufficient_data', reasons: ['too_few_benchmark_lifts'] });
     expect(r.lifts[0]).toMatchObject({ e1rm: 60, ratio: 0.75, index: 50 });
   });
 
   it('no bodyweight → insufficient data, ratio null', () => {
     const r = strengthComponent({
-      sex: 'M',
+      targets: POLICY.strengthTargets.M,
       bodyweight: null,
       lifts: [
         { benchmark: 'squat', e1rm: 160, kind: 'estimated' },
@@ -89,9 +90,21 @@ describe('strengthComponent', () => {
     expect(r.lifts[0]!.ratio).toBeNull();
   });
 
+  it('uses the targets it is given, not current policy', () => {
+    const r = strengthComponent({
+      targets: { squat: 1.0, bench: 1.0, deadlift: 1.0, ohp: 1.0 },
+      bodyweight: bw,
+      lifts: [
+        { benchmark: 'squat', e1rm: 80, kind: 'estimated' },
+        { benchmark: 'bench', e1rm: 40, kind: 'estimated' },
+      ],
+    });
+    expect(r.component).toMatchObject({ status: 'available', value: 75 });
+  });
+
   it('never exceeds 100 even with absurd lifts', () => {
     const r = strengthComponent({
-      sex: 'M',
+      targets: POLICY.strengthTargets.M,
       bodyweight: bw,
       lifts: [
         { benchmark: 'squat', e1rm: 900, kind: 'estimated' },
