@@ -1,5 +1,5 @@
 import initSqlJs, { type Database, type SqlValue } from 'sql.js';
-import { Lock } from './lock';
+import { Mutex } from './mutex';
 import type { Db, DbExecutor, SqlParam } from './types';
 
 /**
@@ -49,7 +49,7 @@ class TxExecutor implements DbExecutor {
 }
 
 class SqlJsDb implements Db {
-  private readonly lock = new Lock();
+  private readonly mutex = new Mutex();
   private readonly raw: Raw;
 
   constructor(db: Database) {
@@ -57,19 +57,19 @@ class SqlJsDb implements Db {
   }
 
   run(sql: string, params?: SqlParam[]) {
-    return this.lock.run(async () => this.raw.run(sql, params));
+    return this.mutex.run(async () => this.raw.run(sql, params));
   }
 
   query<T extends object = Record<string, unknown>>(sql: string, params?: SqlParam[]) {
-    return this.lock.run(async () => this.raw.query<T>(sql, params));
+    return this.mutex.run(async () => this.raw.query<T>(sql, params));
   }
 
   execute(sql: string) {
-    return this.lock.run(async () => this.raw.execute(sql));
+    return this.mutex.run(async () => this.raw.execute(sql));
   }
 
   tx<T>(fn: (t: DbExecutor) => Promise<T>): Promise<T> {
-    return this.lock.run(async () => {
+    return this.mutex.run(async () => {
       this.raw.execute('BEGIN');
       try {
         const out = await fn(new TxExecutor(this.raw));
@@ -87,7 +87,7 @@ class SqlJsDb implements Db {
   }
 
   exportRaw(): Promise<string> {
-    return this.lock.run(async () => {
+    return this.mutex.run(async () => {
       const tables = this.raw.query<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name");
       const out: Record<string, unknown[]> = {};
       for (const t of tables) out[t.name] = this.raw.query(`SELECT * FROM "${t.name}"`);

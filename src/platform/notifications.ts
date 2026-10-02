@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications, type LocalNotificationSchema } from '@capacitor/local-notifications';
-import { Lock } from '@/db/lock';
+import { Mutex } from '@/db/mutex';
 import { checkinRepo, isCheckinComplete } from '@/db/repos/checkin';
 import type { Profile } from '@/db/repos/profile';
 import type { DbExecutor } from '@/db/types';
@@ -19,7 +19,7 @@ export { checkinId, nextReportNoticeDate, reportId } from './notificationPlan';
  * All scheduling work is serialized and superseded runs are discarded.
  */
 const native = () => Capacitor.isNativePlatform();
-const queue = new Lock();
+const queue = new Mutex();
 let generation = 0;
 
 export type PermissionState = 'granted' | 'denied' | 'unavailable';

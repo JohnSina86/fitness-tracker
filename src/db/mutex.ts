@@ -3,7 +3,7 @@
  * independent write can never interleave with (and silently join) a
  * transaction that is awaiting a statement.
  */
-export class Lock {
+export class Mutex {
   private tail: Promise<void> = Promise.resolve();
 
   acquire(): Promise<() => void> {

@@ -221,6 +221,15 @@ html[dir="rtl"] .table th { letter-spacing: 0; text-transform: none; }
 .chart-card summary { cursor: pointer; }
 .chart-card .table td { font-variant-numeric: tabular-nums; }
 
+/* Hero */
+.hero-stage { height: min(60vh, 420px); width: 100%; position: relative; }
+.hero-stage canvas { touch-action: pan-y; }
+.hud { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 0; }
+.hud div { display: flex; gap: 12px; align-items: baseline; }
+.hud dt { flex: 0 0 5.5rem; font: 600 0.6875rem var(--ui-font-display); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ui-text); }
+.hud dd { margin: 0; font-size: 0.9375rem; }
+html[dir="rtl"] .hud dt { letter-spacing: 0; text-transform: none; }
+
 /* Bottom tab bar */
 .tabbar {
   position: fixed; inset-inline: 0; bottom: 0; z-index: 10;

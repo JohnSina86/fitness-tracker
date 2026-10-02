@@ -310,6 +310,28 @@
       "weight": "Weight: first 7 weigh-ins averaged {{first}} kg, last 7 averaged {{last}} kg ({{delta}} kg over {{days}} days)."
     }
   },
+  "hero": {
+    "caption": "Glow = recent logged training (last 7 days). Not recovery or readiness.",
+    "show2d": "2D view",
+    "show3d": "3D view",
+    "front": "Front",
+    "back": "Back",
+    "tapHint": "Tap a muscle for the numbers behind its glow.",
+    "muscleDetail": "{{sets}} effective sets in the last 7 days (decayed); last trained {{last}}.",
+    "never": "never",
+    "trained": "Trained",
+    "nothingYet": "no working sets logged this week",
+    "sleep": "Sleep",
+    "sleepDetail": "mean {{mean}} h, night-to-night ±{{sd}} h over {{n}} nights",
+    "needNights": "{{n}} of {{needed}} nights logged — effect off until then",
+    "stress": "Stress",
+    "stressDetail": "mean {{mean}} / 10 over {{n}} days",
+    "needEntries": "{{n}} of {{needed}} days logged — effect off until then",
+    "water": "Water",
+    "waterDetail": "mean {{mean}} L over {{n}} days",
+    "intake": "Food",
+    "intakeDetail": "mean {{mean}} / 10 over {{n}} days"
+  },
   "home": {
     "greeting": "Hello, {{name}}",
     "placeholder": "The body model goes here.",

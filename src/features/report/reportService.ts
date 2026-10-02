@@ -1,4 +1,4 @@
-import { Lock } from '@/db/lock';
+import { Mutex } from '@/db/mutex';
 import { checkinRepo } from '@/db/repos/checkin';
 import type { Profile } from '@/db/repos/profile';
 import { restingHrRepo } from '@/db/repos/profile';
@@ -73,7 +73,7 @@ function closedPeriodsOf(series: ReportSeries, today: LocalDate): Period[] {
  * run; a run that starts while another is in flight waits for it and then
  * runs itself, so nothing is ever recomputed twice for the same change.
  */
-const serial = new Lock();
+const serial = new Mutex();
 let inflight: Promise<StoredReport[]> | null = null;
 
 /** Brings every closed period up to date and returns all reports, newest first. */

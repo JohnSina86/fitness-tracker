@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { CapacitorSQLite, SQLiteConnection, type SQLiteDBConnection } from '@capacitor-community/sqlite';
-import { Lock } from './lock';
+import { Mutex } from './mutex';
 import { DbError, type Db, type DbExecutor, type SqlParam } from './types';
 
 export const DB_NAME = 'fittrack';
@@ -47,7 +47,7 @@ class TxExecutor implements DbExecutor {
 }
 
 class CapacitorDb implements Db {
-  private readonly lock = new Lock();
+  private readonly mutex = new Mutex();
   private readonly raw: Raw;
 
   constructor(
@@ -63,7 +63,7 @@ class CapacitorDb implements Db {
   }
 
   run(sql: string, params?: SqlParam[]) {
-    return this.lock.run(async () => {
+    return this.mutex.run(async () => {
       const r = await this.raw.run(sql, params);
       await this.persist();
       return r;
@@ -71,18 +71,18 @@ class CapacitorDb implements Db {
   }
 
   query<T extends object = Record<string, unknown>>(sql: string, params?: SqlParam[]) {
-    return this.lock.run(() => this.raw.query<T>(sql, params));
+    return this.mutex.run(() => this.raw.query<T>(sql, params));
   }
 
   execute(sql: string) {
-    return this.lock.run(async () => {
+    return this.mutex.run(async () => {
       await this.raw.execute(sql);
       await this.persist();
     });
   }
 
   tx<T>(fn: (t: DbExecutor) => Promise<T>): Promise<T> {
-    return this.lock.run(async () => {
+    return this.mutex.run(async () => {
       await this.raw.conn.beginTransaction();
       try {
         const out = await fn(new TxExecutor(this.raw));
@@ -101,14 +101,14 @@ class CapacitorDb implements Db {
   }
 
   async close() {
-    await this.lock.run(async () => {
+    await this.mutex.run(async () => {
       await this.raw.conn.close();
       await this.sqlite.closeConnection(DB_NAME, false);
     });
   }
 
   exportRaw(): Promise<string> {
-    return this.lock.run(async () => {
+    return this.mutex.run(async () => {
       // The plugin's export carries the connection's constructor version, not the schema version.
       const ver = (await this.raw.query<{ user_version: number }>('PRAGMA user_version'))[0]?.user_version ?? 0;
       const res = await this.raw.conn.exportToJson('full');
