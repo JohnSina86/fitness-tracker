@@ -405,11 +405,14 @@ function SetRow({ index, set, mode, benchmark, lang, autosave, run, validity }: 
   const save = (patch: SetPatch) => autosave.queueSet(set.id, patch);
   // Bumped by explicit actions that replace what was typed; the inputs then show the stored value again.
   const [revision, setRevision] = useState(0);
+  // While "use plan" writes, this set's fields are disabled: no edit can land between the write and the reset.
+  const [planning, setPlanning] = useState(false);
   // A numeric field: a valid value is queued; text that turns invalid afterwards withdraws that field's queued value.
   const num = (field: 'loadKg' | 'reps' | 'seconds') => ({
     fieldId: `${set.id}:${field}`,
     validity,
     revision,
+    disabled: planning,
     onChange: (v: number | null) => save({ [field]: v }),
     onInvalid: () => autosave.dropFields(set.id, [field]),
   });
@@ -420,6 +423,7 @@ function SetRow({ index, set, mode, benchmark, lang, autosave, run, validity }: 
   // to show the stored values (an older autosave acknowledgement cannot do that).
   const usePlan = async () => {
     let applied = false;
+    setPlanning(true);
     await run(async () => {
       const typed = autosave.takeSet(set.id);
       try {
@@ -436,6 +440,7 @@ function SetRow({ index, set, mode, benchmark, lang, autosave, run, validity }: 
       }
     });
     if (applied) setRevision((r) => r + 1);
+    setPlanning(false);
   };
 
   const removeSet = () =>
@@ -454,7 +459,7 @@ function SetRow({ index, set, mode, benchmark, lang, autosave, run, validity }: 
   return (
     <div className={`set-row ${performed ? 'performed' : ''}`}>
       <span className="muted">{fmtNum(index + 1, lang)}</span>
-      <select className="cyber-input compact" value={set.setType} aria-label={t('workout.setType')} onChange={(e) => save({ setType: e.target.value as SetType })}>
+      <select className="cyber-input compact" disabled={planning} value={set.setType} aria-label={t('workout.setType')} onChange={(e) => save({ setType: e.target.value as SetType })}>
         {SET_TYPES.map((st) => <option key={st} value={st}>{t(`workout.setTypes.${st}`)}</option>)}
       </select>
       {isHold ? (
@@ -463,12 +468,12 @@ function SetRow({ index, set, mode, benchmark, lang, autosave, run, validity }: 
         <NumInput value={set.loadKg} planned={set.plannedLoadKg} lang={lang} label={t('common.kg')} max={LIMIT.loadKg} {...num('loadKg')} />
       )}
       {!isHold && <NumInput value={set.reps} planned={set.plannedReps} lang={lang} label={t('workout.reps')} integer max={LIMIT.reps} {...num('reps')} />}
-      <select className="cyber-input compact" value={set.rpe ?? ''} aria-label="RPE" onChange={(e) => save({ rpe: e.target.value === '' ? null : Number(e.target.value) })}>
+      <select className="cyber-input compact" disabled={planning} value={set.rpe ?? ''} aria-label="RPE" onChange={(e) => save({ rpe: e.target.value === '' ? null : Number(e.target.value) })}>
         <option value="">–</option>
         {RPE_VALUES.map((r) => <option key={r} value={r}>{lang === 'fa' ? toPersianDigits(r) : r}</option>)}
       </select>
       <div className="actions">
-        {hasPlan && !performed && <button type="button" className="cyber-btn ghost small" onClick={() => void usePlan()} aria-label={t('workout.usePlan')}>↓ {t('workout.usePlanShort')}</button>}
+        {hasPlan && !performed && <button type="button" className="cyber-btn ghost small" disabled={planning} onClick={() => void usePlan()} aria-label={t('workout.usePlan')}>↓ {t('workout.usePlanShort')}</button>}
         {benchmark && performed && set.setType === 'working' && (
           <button type="button" className={`cyber-btn ghost small ${set.excludedFromEstimates ? 'active' : ''}`} aria-pressed={set.excludedFromEstimates} title={t('workout.excludeFromEstimates')} aria-label={t('workout.excludeFromEstimates')} onClick={() => void toggleExcluded()}>
             {set.excludedFromEstimates ? t('workout.excludedShort') : t('workout.excludeShort')}
@@ -486,7 +491,7 @@ function SetRow({ index, set, mode, benchmark, lang, autosave, run, validity }: 
  * where an integer is required) is marked invalid and never sent, so the
  * field cannot show as recorded what was not saved.
  */
-function NumInput({ value, planned, lang, label, integer, min = 0, max = Infinity, fieldId, validity, revision = 0, onChange, onInvalid }: { value: number | null; planned: number | null; lang: Language; label: string; integer?: boolean; min?: number; max?: number; fieldId?: string; validity?: Validity; revision?: number; onChange: (v: number | null) => void; onInvalid?: () => void }) {
+function NumInput({ value, planned, lang, label, integer, min = 0, max = Infinity, fieldId, validity, revision = 0, disabled, onChange, onInvalid }: { value: number | null; planned: number | null; lang: Language; label: string; integer?: boolean; min?: number; max?: number; fieldId?: string; validity?: Validity; revision?: number; disabled?: boolean; onChange: (v: number | null) => void; onInvalid?: () => void }) {
   const { t } = useTranslation();
   const fmt = (v: number | null) => (v === null ? '' : lang === 'fa' ? toPersianDigits(v) : String(v));
   const [text, setText] = useState(fmt(value));
@@ -526,6 +531,7 @@ function NumInput({ value, planned, lang, label, integer, min = 0, max = Infinit
       inputMode={integer ? 'numeric' : 'decimal'}
       dir="ltr"
       aria-label={label}
+      disabled={disabled}
       aria-invalid={invalid || undefined}
       title={invalid ? (integer ? t('workout.wholeNumber') : t('workout.invalidNumber')) : undefined}
       placeholder={fmt(planned)}

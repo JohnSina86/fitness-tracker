@@ -53,14 +53,14 @@ export function HelpScreen() {
 
         <h3>{t('help.formulas.strength')}</h3>
         <p>{t('help.formulas.strengthBody', { min: n(P.minBenchmarkLifts), weighIns: n(P.bodyweight.normalConfidenceMinWeighIns) })}</p>
-        <table className="table">
+        <div className="table-scroll"><table className="table">
           <thead><tr><th>{t('report.lift')}</th><th>{t('onboarding.male')}</th><th>{t('onboarding.female')}</th></tr></thead>
           <tbody>
             {BENCHMARKS.map((b) => (
               <tr key={b}><td>{t(`exercise.benchmarks.${b}`)}</td><td dir="ltr">{n(P.strengthTargets.M[b], 2)}</td><td dir="ltr">{n(P.strengthTargets.F[b], 2)}</td></tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
 
         <h3>{t('help.formulas.cardio')}</h3>
         <p>{t('help.formulas.cardioBody', { target: n(P.cardioLoadTargetWeekly) })}</p>

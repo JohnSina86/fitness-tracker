@@ -1,4 +1,6 @@
 import { useTranslation } from 'react-i18next';
+import { useProfile } from '@/app/profileStore';
+import { fmtNum } from '@/i18n/format';
 import { MUSCLE_KEYS, type MuscleKey } from '@/domain/types';
 import type { BodyVisualState } from './Body3D';
 
@@ -15,6 +17,7 @@ interface Props {
  */
 export function MuscleChips({ state, selected, onSelect }: Props) {
   const { t } = useTranslation();
+  const lang = useProfile().language;
   return (
     <div className="seg muscles" role="group" aria-label={t('hero.tapHint')}>
       {MUSCLE_KEYS.map((k) => {
@@ -23,7 +26,7 @@ export function MuscleChips({ state, selected, onSelect }: Props) {
         return (
           <button key={k} type="button" className={`chip ${cls}`} aria-pressed={selected === k} onClick={() => onSelect(selected === k ? null : k)}>
             {t(`muscles.${k}`)}
-            {glow > 0 && <small> {Math.round(glow * 100)}%</small>}
+            {glow > 0 && <small> {fmtNum(Math.round(glow * 100), lang)}%</small>}
           </button>
         );
       })}

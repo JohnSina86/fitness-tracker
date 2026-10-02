@@ -259,3 +259,42 @@ Routed by `ui-ux-suite` to `ux-laws` alone: a review with no fixes requested. **
 | 19 | Warning | Pass | Reason printed once. The full-width "Recompute all reports" button remains (rare action in prime space) — noted, not changed. |
 
 Indicative score after fixes: 19 / 19 graded laws pass (Pareto still Not assessed). A re-audit after one's own fixes checks the edits, not the page; the earlier 84 % table stands as the independent-of-fixes baseline. Proof: `npx tsc --noEmit` clean, `npx vitest run` 206 passed. **Uninspected** by the other provider (inspection 6 covers `1a0d206`, not these edits).
+
+
+---
+
+# UI/UX suite — Polish pass 2 (2026-10-02)
+
+**Mode:** Polish (audit → fix → one re-audit). **Self-audit**, indicative. **Evidence:** live dev build in the in-app browser at 375×812 and at 188×406 (CSS-pixel equivalent of 375 px at 200 % zoom), English and Persian, 95 days of seeded data with three scored months, plus source. Rendered: yes. Scope: the surfaces the first audit had not seen live — report with scores, import confirmation and restore, Trends custom range, onboarding at phone width, the new Settings profile editors, the chip fallback in Persian, the logger's disabled state, 200 % zoom, keyboard focus.
+
+## Findings (before fixes)
+| # | Law | Status | Observation / evidence |
+|---|---|---|---|
+| U1 | 9 Serial position (tab bar) | **Fail** (at 200 % zoom) | At 188 px the six tab labels need 266 px; Report is cut and **Settings is off-screen and unreachable**; labels run together. |
+| U2 | 12 Prägnanz | Warning | Report lift table at 375 px: the e1RM cell is 117×152 px, seven wrapped lines of value, kind, source set and link; at 200 % the table widens the page to 238 px. Help and Trends tables also overflow at 200 %; the Home HUD rows overflow to 215 px. |
+| U3 | 2 Fitts | Warning | Report "open workout" links are 93×20 px. Trends "Table view" toggles are 24 px tall. |
+| U4 | 19 Occam | Warning | Report repeats the same four explanatory paragraphs in every month and shows every month fully expanded: 5806 px for three months. |
+| U5 | 3 Jakob / 12 | Warning | The fixed "?" button covers the end of the first line at 200 % ("HELLO, TEST" under it; the logger's date under it at 375 px). |
+| U6 | 4 Proximity | Warning | Trends custom range: two date fields with no visible label; only their order says which is From and which is To. |
+| U7 | 15 Tesler | Warning | Import confirmation lists internal tables ("Exercise revisions", "Exercise muscles", "Workout entries", "Report series"). |
+| U8 | 13 Similarity | Warning | Disabled inputs (logger while Finish runs) look exactly like enabled ones (same colour, border); and the Persian chip fallback shows Latin digits ("سینه 16%") where every other number is in Persian digits. |
+| — | 10 Peak-End | Pass | Import: busy state at 70 ms, done at 91 ms, panel names the private copy and the restore button. |
+| — | 3 (focus) | Pass | Keyboard Tab shows a 2 px cyan `:focus-visible` outline on each control reached. |
+| — | onboarding | Pass | 375 px: all fields 343×48, submit with empty fields shows the three messages in place, no horizontal scroll. |
+
+## Fix log (verified live after the edits)
+| # | Edit | Verified |
+|---|---|---|
+| U1 | Below 360 px the tab bar becomes two rows of three (48 px rows) and screens reserve 112 px at the bottom. | 188 px: all six tabs inside the viewport on two rows on every route. |
+| U2 | Report lifts are one block each (name + index; e1RM, kind and ratio; source line with a button). Tables in Help and Trends sit in a horizontal scroll container. HUD rows wrap. | 375 px: no table; 200 %: page width 188 px on all routes (was 215–274). |
+| U3 | "Open workout" is a small ghost button; "Table view" toggles are 44 px tall. | Links 141×44; toggles 303×44. |
+| U4 | Explanations print once, on the newest month; older months collapse to a 44 px summary (month, state, Training Score) that opens the full card. | Report height 5806 → 2426 px; older summaries 44 px tall. |
+| U5 | The first line of every screen keeps 56 px clear at the end for the fixed "?" button. | 200 %: Help heading wraps clear of the button. |
+| U6 | Visible "From" and "To" labels above the date fields. | Labels rendered. |
+| U7 | The summary lists only check-ins, workouts, sets, cardio entries, exercises, resting-HR entries and reports. | Seven rows, no internal tables. |
+| U8 | `.cyber-input:disabled` uses the muted text and border tokens; chip percentages use the localised number format. | Disabled input text `#c9c9d1`, border `#3a3a45`. Persian chip digits: not re-rendered (same `fmtNum` used everywhere else). |
+
+**Colour check (`ui-styles`):** the only new pair is the disabled field text `--ui-text-muted` `#c9c9d1` on the input surface `#0d0d11`: L1 0.5875, L2 0.0041 → **11.8:1** (recomputed). The disabled border `#3a3a45` is a disabled-control boundary (exempt from the 3:1 non-text rule); every other edit reuses existing ledger pairs. No new fonts, scripts or remote URLs (none added; the changed files contain no `http://` or `https://`). Every new `<button>` / link-button is typed or a link.
+
+## Re-audit of the edits (indicative)
+U1 Fail → Pass; U2–U8 Warning → Pass. Not re-assessed: forced-colours mode (no emulation available in the browser pane), Pareto (no usage data). This re-audit checks the edits, not the whole app; a fresh-session review would be independent.

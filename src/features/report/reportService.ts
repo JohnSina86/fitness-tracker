@@ -163,15 +163,16 @@ function sexOfTargets(targets: ReportRules['strengthTargets']): Sex | null {
 
 /**
  * The report links each lift to the set it came from. The content fingerprint deliberately ignores
- * row ids, so a source workout deleted and re-logged with identical values would leave a dead link:
- * a missing source forces a recompute that re-resolves it.
+ * row ids, so a source workout deleted and re-logged with identical values (or two identical workouts
+ * swapping dates) would leave a dead or wrong link: a source that no longer exists with the stored date
+ * and values forces a recompute that re-resolves it.
  */
 async function sourcesPresent(db: DbExecutor, existing: StoredReport): Promise<boolean> {
   for (const l of existing.results.strength.lifts) {
     if (!l.source) continue;
     const rows = await db.query(
-      "SELECT 1 FROM set_entry s JOIN workout_exercise we ON we.id = s.workout_exercise_id JOIN workout w ON w.id = we.workout_id WHERE s.id = ? AND w.id = ? AND w.status = 'completed'",
-      [l.source.setId, l.source.workoutId],
+      "SELECT 1 FROM set_entry s JOIN workout_exercise we ON we.id = s.workout_exercise_id JOIN workout w ON w.id = we.workout_id WHERE s.id = ? AND w.id = ? AND w.status = 'completed' AND w.local_date = ? AND s.load_kg = ? AND s.reps = ? AND s.rpe = ?",
+      [l.source.setId, l.source.workoutId, l.source.date, l.source.loadKg, l.source.reps, l.source.rpe],
     );
     if (rows.length === 0) return false;
   }

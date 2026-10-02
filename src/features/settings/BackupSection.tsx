@@ -7,6 +7,9 @@ import { fmtNum } from '@/i18n/format';
 import { exportBackup, inspectBackup, latestSafetyCopy, performImport, pickBackupFile, restoreSafetyCopy, shareBackup, shareSafetyCopy, type ExportResult, type Inspection, type SafetyCopy } from '@/platform/backup';
 import { reconcileNotifications } from '@/platform/notifications';
 
+/** Tables a person recognises in the import summary; join and history tables (muscles, revisions, entries, series) are left out. */
+const SUMMARY_TABLES = new Set(['checkin', 'workout', 'set_entry', 'cardio_entry', 'exercise', 'resting_hr', 'report']);
+
 /**
  * Export (optionally password-protected) and import (validate → confirm → replace).
  * Import never touches the database until the user confirms on the summary.
@@ -165,7 +168,7 @@ export function BackupSection({ onReplaced }: { onReplaced?: () => void }) {
           <p>{t('backup.confirmBody', { name: picked?.name ?? '', date: inspection.validation.envelope.exportedAt.slice(0, 10) })}</p>
           <ul className="hint">
             {Object.entries(inspection.validation.counts)
-              .filter(([, n]) => n > 0)
+              .filter(([table, n]) => n > 0 && SUMMARY_TABLES.has(table))
               .map(([table, n]) => (
                 <li key={table}>{t(`backup.tables.${table}`, { defaultValue: table })}: {fmtNum(n, lang)}</li>
               ))}

@@ -35,14 +35,28 @@ export function ReportScreen() {
       <p className="hint">{t('report.opensOn', { date: fmtDate(opensOn, profile.reportCalendar, lang) })}</p>
       {reports === null && <p>{t('common.loading')}</p>}
       {reports?.length === 0 && <p className="muted">{t('report.none')}</p>}
-      {reports?.map((r, i) => (
-        <ReportCard key={r.id} report={r} previous={reports[i + 1] ?? null} lang={lang} />
-      ))}
+      {reports?.map((r, i) =>
+        i === 0 ? (
+          <ReportCard key={r.id} report={r} previous={reports[i + 1] ?? null} lang={lang} notes />
+        ) : (
+          // Older months collapse to one line (month, state, score); the explanations are printed once, on the newest.
+          <details key={r.id} className="cyber-card quiet report-older">
+            <summary>
+              <strong style={{ color: 'var(--ui-text)' }}>{fmtMonth(r.periodStart, r.calendar, lang)}</strong>
+              <span className="hint">
+                {r.state === 'complete' ? t('report.states.complete') : t('report.states.insufficient')}
+                {r.results.trainingScore.status === 'available' ? ` · ${t('report.trainingScore')} ${fmtNum(r.results.trainingScore.value, lang)}` : ''}
+              </span>
+            </summary>
+            <ReportCard report={r} previous={reports[i + 1] ?? null} lang={lang} notes={r.inputs.rules.cardioTargetWeekly !== reports[0]!.inputs.rules.cardioTargetWeekly} embedded />
+          </details>
+        ),
+      )}
     </div>
   );
 }
 
-function ReportCard({ report, previous, lang }: { report: StoredReport; previous: StoredReport | null; lang: Language }) {
+function ReportCard({ report, previous, lang, notes = false, embedded = false }: { report: StoredReport; previous: StoredReport | null; lang: Language; notes?: boolean; embedded?: boolean }) {
   const { t } = useTranslation();
   const res = report.results;
   const el = res.eligibility;
@@ -50,11 +64,13 @@ function ReportCard({ report, previous, lang }: { report: StoredReport; previous
   const pct = (c: Component) => (c.status === 'available' ? fmtNum(c.value, lang) : null);
 
   return (
-    <section className="cyber-card quiet stack">
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2 style={{ margin: 0 }}>{fmtMonth(report.periodStart, report.calendar, lang)}</h2>
-        <span className="hint">{report.state === 'complete' ? t('report.states.complete') : t('report.states.insufficient')}</span>
-      </div>
+    <section className={embedded ? 'stack' : 'cyber-card quiet stack'}>
+      {!embedded && (
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h2 style={{ margin: 0 }}>{fmtMonth(report.periodStart, report.calendar, lang)}</h2>
+          <span className="hint">{report.state === 'complete' ? t('report.states.complete') : t('report.states.insufficient')}</span>
+        </div>
+      )}
       {report.revisionCount > 0 && <p className="hint">{t('report.revised', { date: fmtDate(report.computedAt.slice(0, 10), report.calendar, lang), n: fmtNum(report.revisionCount, lang) })}</p>}
       {rulesChanged && <p className="hint">{t('report.rulesChanged')}</p>}
 
@@ -78,36 +94,36 @@ function ReportCard({ report, previous, lang }: { report: StoredReport; previous
         <p className="muted">{t('common.notEnoughData')}: {res.strength.component.reasons.map((r) => t(`report.reasons.${r}`)).join(', ')}</p>
       )}
       {res.strength.lifts.length > 0 && (
-        <table className="table">
-          <thead><tr><th>{t('report.lift')}</th><th>e1RM</th><th>{t('report.ratio')}</th><th>{t('report.index')}</th></tr></thead>
-          <tbody>
-            {res.strength.lifts.map((l) => (
-              <tr key={l.benchmark}>
-                <td>{t(`exercise.benchmarks.${l.benchmark}`)}</td>
-                <td dir="ltr">
-                  {fmtNum(l.e1rm, lang, 1)} {t('common.kg')} <small className="muted">{t(`report.kinds.${l.kind}`)}</small>
-                  {l.source && (
-                    <div className="hint" dir={lang === 'fa' ? 'rtl' : 'ltr'}>
-                      {t('report.liftSource', { date: fmtDate(l.source.date, report.calendar, lang), load: fmtNum(l.source.loadKg, lang, 1), reps: fmtNum(l.source.reps, lang), rpe: fmtNum(l.source.rpe, lang, 1) })}{' '}
-                      <Link to={`/workouts/${l.source.workoutId}`}>{t('report.openWorkout')}</Link>
-                    </div>
-                  )}
-                </td>
-                <td dir="ltr">{l.ratio === null ? '—' : `${fmtNum(l.ratio, lang, 2)} / ${fmtNum(l.target, lang, 2)}`}</td>
-                <td dir="ltr">{l.index === null ? '—' : fmtNum(l.index, lang)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ul className="lifts">
+          {res.strength.lifts.map((l) => (
+            <li key={l.benchmark}>
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <strong style={{ color: 'var(--ui-text)' }}>{t(`exercise.benchmarks.${l.benchmark}`)}</strong>
+                <span>{t('report.index')} <strong style={{ color: 'var(--ui-text)' }}>{l.index === null ? '—' : fmtNum(l.index, lang)}</strong></span>
+              </div>
+              <div>
+                {fmtNum(l.e1rm, lang, 1)} {t('common.kg')} <small className="muted">{t(`report.kinds.${l.kind}`)}</small>
+                {' · '}
+                <span className="muted">{t('report.ratio')}:</span> {l.ratio === null ? '—' : `${fmtNum(l.ratio, lang, 2)} / ${fmtNum(l.target, lang, 2)}`}
+              </div>
+              {l.source && (
+                <div className="row">
+                  <span className="hint">{t('report.liftSource', { date: fmtDate(l.source.date, report.calendar, lang), load: fmtNum(l.source.loadKg, lang, 1), reps: fmtNum(l.source.reps, lang), rpe: fmtNum(l.source.rpe, lang, 1) })}</span>
+                  <Link className="cyber-btn ghost small" to={`/workouts/${l.source.workoutId}`}>{t('report.openWorkout')}</Link>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
-      {res.strength.lifts.length > 0 && <p className="hint">{t('report.excludeHint')}</p>}
+      {notes && res.strength.lifts.length > 0 && <p className="hint">{t('report.excludeHint')}</p>}
       {res.strength.bodyweight && (
         <p className="hint">
           {t('report.bodyweight', { kg: fmtNum(res.strength.bodyweight.value, lang, 1), n: fmtNum(res.strength.bodyweight.weighIns, lang) })}
           {res.strength.bodyweight.confidence === 'low' && <> · {t('report.lowConfidence')}</>}
         </p>
       )}
-      <p className="hint">{t('report.targetsNote')}</p>
+      {notes && <p className="hint">{t('report.targetsNote')}</p>}
 
       <h3>{t('report.cardio')}</h3>
       {res.cardio.component.status === 'available' ? (
@@ -120,7 +136,7 @@ function ReportCard({ report, previous, lang }: { report: StoredReport; previous
       {res.cardio.sessions.some((s) => s.flagged) && (
         <p className="hint" role="status">{t('report.hrFlagged', { n: fmtNum(res.cardio.sessions.filter((s) => s.flagged).length, lang) })}</p>
       )}
-      <p className="hint">{t('report.cardioNote', { target: fmtNum(report.inputs.rules.cardioTargetWeekly, lang) })}</p>
+      {notes && <p className="hint">{t('report.cardioNote', { target: fmtNum(report.inputs.rules.cardioTargetWeekly, lang) })}</p>}
 
       <h3>{t('report.trainingScore')}</h3>
       {res.trainingScore.status === 'available' ? (
@@ -128,7 +144,7 @@ function ReportCard({ report, previous, lang }: { report: StoredReport; previous
       ) : (
         <p className="muted">{t('report.withheld')}: {[...new Set(res.trainingScore.reasons.map((r) => r.replace(/^.*:/, '')))].map((r) => t(`report.reasons.${r}`)).join(', ')}</p>
       )}
-      <p className="hint">{t('report.scoreNote')}</p>
+      {notes && !embedded && <p className="hint">{t('report.scoreNote')}</p>}
     </section>
   );
 }

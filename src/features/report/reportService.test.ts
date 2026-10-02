@@ -64,6 +64,21 @@ describe('ensureReports', () => {
     expect(await workoutRepo.get(db, src.workoutId)).not.toBeNull();
   });
 
+  it('a lift source whose workout moved to another date is re-resolved (R8-02)', async () => {
+    const [before] = await ensureReports(db, '2026-10-02');
+    const src = before!.results.strength.lifts.find((l) => l.benchmark === 'squat')!.source!;
+    const srcWorkout = (await workoutRepo.get(db, src.workoutId))!;
+    const other = (await workoutRepo.listBetween(db, '2026-09-01', '2026-09-30')).find((w) => w.id !== src.workoutId && w.entries[0]!.exerciseId === srcWorkout.entries[0]!.exerciseId && w.entries[0]!.sets[0]!.loadKg === src.loadKg && w.localDate !== src.date)!;
+    // Two identical squat workouts swap dates: same content, so the fingerprint cannot see it.
+    await workoutRepo.setDate(db, src.workoutId, other.localDate);
+    await workoutRepo.setDate(db, other.id, src.date);
+    const [after] = await ensureReports(db, '2026-10-02');
+    expect(after!.sourceFingerprint).toBe(before!.sourceFingerprint);
+    const now = after!.results.strength.lifts.find((l) => l.benchmark === 'squat')!.source!;
+    const linked = (await workoutRepo.get(db, now.workoutId))!;
+    expect(linked.localDate).toBe(now.date);
+  });
+
   it('creates one report per closed period and is idempotent', async () => {
     const first = await ensureReports(db, '2026-10-02');
     expect(first.map((r) => [r.periodKey, r.state])).toEqual([['g:2026-09', 'complete']]);

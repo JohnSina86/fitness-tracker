@@ -346,3 +346,25 @@ Proof: `npx vitest run` → 207 passed; `npx tsc --noEmit -p tsconfig.json` clea
 | IR-07 | RELEASE.md gives the PowerShell command (creates the folder, calls the JBR keytool) and the cmd.exe variant. |
 
 Proof: `npx vitest run` → 210 passed (3 new); `npx tsc --noEmit -p tsconfig.json` clean. Debug APK rebuilt and placed on the Desktop. Round 8 is uninspected.
+
+**Budget change — 2026-10-02:** user said "run it" to an 8th inspection, scoped to the round-8 diff. MAX_INSPECTION_ROUNDS 8.
+
+## Inspection 8 — 2026-10-02 (fresh Codex session, builder = Claude, scoped)
+- Runner result: `scratchpad/claudex/inspect-8/claudex-2u23vl0c/result.json`, status **completed**, session `01a0fb17-c2c4-7632-8b13-ecacf95a7ea1`, CLI 0.154.0, requested model `gpt-6-sol`, effort `high`, 238 s.
+- **Scope: base `60f6145` → `6ea9399`** (the 13 files changed by fix round 8), not the whole app.
+- Verdict: **REVISE** — 3 findings (2 medium, 1 low). "The round-8 fixes address the reported failures, but two correctness edge cases remain."
+
+| ID | Sev | Finding (reviewer) | Position |
+|---|---|---|---|
+| R8-01 | medium | During "use plan" the set's inputs stay editable; a value typed meanwhile is queued but the revision bump resets the input to the older stored plan. | Accept |
+| R8-02 | medium | `sourcesPresent` only checks the ids exist; two identical workouts swapping dates keep the fingerprint and both ids, so the lift's date and link go wrong. | Accept |
+| R8-03 | low | The checklist's new one-hour cutoff is still an unsupported deadline for an inexact notification. | Accept |
+
+### Fix round 9 — 2026-10-02 (host = builder; **uninspected**), together with the UI/UX suite Polish pass below
+| ID | Action taken |
+|---|---|
+| R8-01 | The set's fields, selects and the "use plan" button are disabled while "use plan" writes; the revision bump happens after, so no edit can land in between. |
+| R8-02 | The provenance check requires the stored date, load, reps and RPE to still match the linked set; otherwise the report is recomputed and the link re-resolved. Test: two identical workouts swap dates → same fingerprint, link points at a workout with the shown date. |
+| R8-03 | Row 5 has no pass/fail deadline: record the delay; non-delivery is noted for investigation, not as a timing failure. |
+
+Proof: `npx vitest run` → 211 passed; `npx tsc --noEmit -p tsconfig.json` clean.

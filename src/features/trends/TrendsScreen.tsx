@@ -134,8 +134,14 @@ export function TrendsScreen() {
       </div>
       {preset === 'custom' && (
         <div className="row">
-          <input className="cyber-input" type="date" dir="ltr" value={customStart} max={customEnd} onChange={(e) => setCustomStart(e.target.value)} aria-label={t('trends.from')} />
-          <input className="cyber-input" type="date" dir="ltr" value={customEnd} min={customStart} max={today} onChange={(e) => setCustomEnd(e.target.value)} aria-label={t('trends.to')} />
+          <div className="field">
+            <label htmlFor="tr-from">{t('trends.from')}</label>
+            <input id="tr-from" className="cyber-input" type="date" dir="ltr" value={customStart} max={customEnd} onChange={(e) => setCustomStart(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="tr-to">{t('trends.to')}</label>
+            <input id="tr-to" className="cyber-input" type="date" dir="ltr" value={customEnd} min={customStart} max={today} onChange={(e) => setCustomEnd(e.target.value)} />
+          </div>
         </div>
       )}
 
@@ -219,10 +225,10 @@ function ChartCard({ title, children, table, tableHead, empty, lang }: { title: 
           {children}
           <details dir={lang === 'fa' ? 'rtl' : 'ltr'}>
             <summary className="hint">{t('trends.tableView')}</summary>
-            <table className="table">
+            <div className="table-scroll"><table className="table">
               {tableHead && <thead><tr>{tableHead.map((h) => <th key={h}>{h}</th>)}</tr></thead>}
               <tbody>{table.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j} dir="ltr">{cell}</td>)}</tr>)}</tbody>
-            </table>
+            </table></div>
           </details>
         </>
       )}
