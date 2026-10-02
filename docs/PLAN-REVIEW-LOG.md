@@ -282,3 +282,10 @@ Scope: the screens changed by the fix rounds (logger, Backup, Library, Trends mo
 | (dev) | `DbProvider` shares one open attempt between concurrent calls: with two migrations, StrictMode's double effect in the dev build made two connections race on migration 2 (console error only; production runs the effect once). |
 
 Proof: `npx vitest run` → 206 passed (8 new); `npx tsc --noEmit -p tsconfig.json` clean; logger smoke-tested in the browser preview (use-plan race, cardio autosave, Finish with a pending edit, dev DB upgraded 1 → 2). Debug APK rebuilt from this code. These edits have not been inspected by the other provider.
+
+**Budget change — 2026-10-02:** user asked for "a sixth inspection on round 6"; MAX_INSPECTION_ROUNDS 6. Fresh Codex `inspect` session on `1a0d206`, base `e7edf76`, builder = Claude.
+
+## Inspection 6 — 2026-10-02: NOT RUN (operational failure, not a verdict)
+- Runner result: `scratchpad/claudex/inspect-6/claudex-ghcf0bc7/result.json`, status `failed`, 228 s, Codex CLI 0.154.0 exit 1.
+- Cause (Codex stdout): "You have no credits remaining" — the OpenAI account behind the Codex CLI ran out of credits again, mid-session. Five reconnect attempts over two transports, then `turn.failed`. The prompt and snapshot (`1a0d206`, base `e7edf76`) were prepared correctly.
+- Consequence: round 6 remains **uninspected**. Not counted as approval; no other provider substituted. To run it: add credits, then re-run the same `inspect` command (fresh session).

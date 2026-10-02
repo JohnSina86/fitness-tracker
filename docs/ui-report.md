@@ -159,3 +159,82 @@ Law 2 → Pass (measured). Law 7 → Pass (the destructive action now reads as a
 - Stages 2–3 (style/build) not run: Polish mode, no restyle requested.
 - 200 % zoom, screen reader and Persian interaction not exercised on a device.
 - Pareto needs usage data.
+
+
+---
+
+# UX Law Audit: whole app (after fix round 6) — 2026-10-02
+
+Routed by `ui-ux-suite` to `ux-laws` alone: a review with no fixes requested. **Self-audit** (the builder graded its own work): indicative, not independent.
+
+- **Surface type**: SaaS & Dashboard (app shell, logger, trends, report, settings) with Form & Wizard parts (onboarding, check-in, exercise form, tutorial)
+- **Evidence sources**: live page (dev build in the in-app browser, 375×812 emulation, seeded 30 days of data, English and Persian) and source code. Rendered: yes. Onboarding was observed live at 496 px earlier in the session and at 375 px from source only.
+- **UX Score**: **84%** (14 Pass, 4 Warning, 1 Fail, 0 N/A, 1 Not assessed) — 16 / 19
+- **Band**: Good, with friction — capped by blocking rule: no (the Fail is off the daily paths)
+- **Scope note**: usability heuristics only; not a WCAG/accessibility conformance result.
+
+### Score breakdown
+| Law | Status | Points | Observation / evidence |
+| :--- | :---: | :---: | :--- |
+| 1. Hick's Law | Pass | 1.0 | Six ordered bottom tabs (Home … Settings) plus one `?`; Workouts opens on one filled "Start a workout" with "Exercises" and History below; the exercise picker lists the library first, then "New" and "Cancel"; segmented choices (language, calendar, range) carry a selected default. |
+| 2. Fitts's Law (size) | Warning | 0.5 | Measured live: every button/input/link on every route is ≥ 44 px (nav tabs 63×56, inputs 303×48, steppers 146×48, logger kg/reps inputs 52×44). Exception: the **2D body map** (fallback and "2D view") exposes 39 muscle regions of 5–22 px (Chest 13×12, Front delts 8×8, Obliques 5×20), adjacent to each other, behind the prompt "Tap a muscle for the numbers". Frequent target below the touch goal. |
+| 3. Jakob's Law | **Fail** | 0.0 | Onboarding says "These values feed the estimates; you can change them later in Settings" (`onboarding.intro`), but Settings › Profile only edits language, calendar and resting HR (`SettingsScreen.tsx` lines 80–115): name, date of birth, height and sex cannot be changed anywhere. A typo in DOB (HRmax) or height is permanent; the promise misleads and the edit task fails. Otherwise conventions hold: every button is typed, Help jump links are buttons (hash router), Cancel never submits. |
+| 4. Law of Proximity | Pass | 1.0 | Labels sit directly above their field with the hint beneath (check-in, settings); stepper pair under its own input; set rows inside the exercise card; section cards separated by larger gaps than their contents (screenshots, all routes). |
+| 5. Miller's Law | Pass | 1.0 | Nothing is recalled across screens: the suggestion ("107.5 kg × 8 · one more rep") sits above the set rows, RPE anchors are printed under them, planned values are placeholders in the inputs, report terms are explained inline. |
+| 6. Doherty Threshold | Pass | 1.0 | Live timing: "+0.5 h" stepper echoes 7.5 in the input within 50 ms; Save shows "Saved" 31 ms after the tap; logger inputs echo immediately and the 300 ms autosave was verified to store what is shown (use-plan race, cardio). Screens load from the local DB in well under 400 ms on hash navigation. |
+| 7. Von Restorff Effect | Pass | 1.0 | One filled primary per screen (Start a workout, Save, Finish workout, New, Export, Continue); secondaries are ghost buttons; destructive Discard/✕ are ghost, not filled. |
+| 8. Minimize Target Distance | Pass | 1.0 | Steppers beside their input; "↓ plan" and ✕ in the set row; "Add set" under the sets; Finish/Discard under the notes at the end of the form; check-in Save (343×48 at y 1447 of 1575) is one direct move after the last field. |
+| 9. Serial Position Effect | Pass | 1.0 | Nav: Home first, Settings last; Workouts: Start first, History after; Help: jump buttons at the top, Data & privacy last; tutorial ends on the body model with a Help link. |
+| 10. Peak-End Rule | Pass | 1.0 | Finish → "Workout saved. It now counts for this month's consistency and estimates."; check-in → "Saved"; import → replaced panel with Done and "Restore previous data…"; errors use `role="alert"` with the next step; an ineligible month says why ("series started during this month …"). |
+| 11. Zeigarnik Effect | Pass | 1.0 | Tutorial "1 of 5" with Skip/Continue/Back; check-in "0 of 6 filled"; the logger's Finish is disabled with a hint until a performed set exists. |
+| 12. Law of Prägnanz | Warning | 0.5 | The 2D body view draws the front and back figures about 60 px tall at the top of a ~600 px card and leaves the rest empty (screenshot, 375 px); the region reads as broken and the muscles are unreadable. Every other screen is a clean single column. |
+| 13. Law of Similarity | Pass | 1.0 | Same look for the same job everywhere: View/Repeat, Edit/Archive, Skip/Continue pairs; active nav tab underlined; ✕ for remove on entries and sets. No text styled as a control. |
+| 14. Uniform Connectedness | Pass | 1.0 | Cards contain their fields and actions; set rows share the entry card; the picker is a bordered panel inside the logger; nav is one bar. |
+| 15. Tesler's Law | Warning | 0.5 | The app computes a suggestion for an exercise but the **first set** it adds is blank (no planned kg/reps, no "↓ plan"), while every set added with "Add set" is pre-planned (screenshot: set 1 empty, set 2 "107.5 / 8 / ↓ plan"). The user retypes what the app already knows, once per exercise. Elsewhere the system absorbs complexity: increments default from equipment, HR flag computed, Persian digits normalised. |
+| 16. Postel's Law | Pass | 1.0 | Persian/Arabic digits and `٫ , ،` separators are normalised (`numberInput.ts`, unit-tested); integer fields refuse fractions with a message and never guess; dates come from the native picker; cardio 0 min is refused, not rounded. |
+| 17. Aesthetic-Usability Effect | Pass | 1.0 | Consistent cyberpunk tokens, cut-corner cards and one accent across EN and FA; polish never hides a broken control (the 2D-view defect is structural and graded under 2 and 12, not here). |
+| 18. Parkinson's Law | Pass | 1.0 | "1 of 5", "0 of 6 filled"; onboarding is one screen with language/calendar defaults; the report states when it opens ("opens on 1 Dec 2026"). |
+| 19. Occam's Razor | Warning | 0.5 | Report › Training Score reads "Withheld: month not eligible, month not eligible" (the same reason from both components, printed twice). Minor: "Recompute all reports under current rules" takes a full-width button in Scoring for a rare action. |
+| 20. Pareto Principle | Not assessed | – | No usage data (which actions friends use most). |
+
+### Key findings
+#### 1. Jakob's Law – Fail
+- **Observed**: onboarding promises profile values can be changed later in Settings; Settings has no editor for name, date of birth, height or sex.
+- **Evidence / location**: `src/i18n/en.json` `onboarding.intro`; `src/features/settings/SettingsScreen.tsx` Profile section (language, calendar, resting HR only).
+- **Remediation**: add name / DOB / height / sex fields to Settings › Profile (validated like onboarding, with the same unusual-value confirmation for height), or change the onboarding sentence to what is true. Note DOB changes alter HRmax for new sessions only if TRIMP is computed from the session date (it is).
+
+#### 2. Fitts's Law – Warning (2D body map)
+- **Observed**: muscle regions of 5–22 px, adjacent, as the only way to "tap a muscle" in the fallback view.
+- **Evidence / location**: live measurement of `BodyMap2D` SVG regions at 375 px (Chest 13×12, Front delts 8×8, Obliques 5×20); screenshot of the 2D view.
+- **Remediation**: size the two figures to the card (viewBox to the available width, ~160 px per figure), add a muscle list/chips under the map as an equivalent control, and keep the HUD selection state.
+
+#### 3. Prägnanz – Warning (2D body map layout)
+- **Observed**: tiny figures at the top of a tall, otherwise empty card.
+- **Evidence / location**: 2D view screenshot, 375 px.
+- **Remediation**: same as finding 2 (fit the SVG to the card height; collapse the card to its content).
+
+#### 4. Tesler's Law – Warning (first set unplanned)
+- **Observed**: the automatically added first set has no planned values while later sets do.
+- **Evidence / location**: `WorkoutScreen.tsx` `addExercise` calls `addSet(db, entry.id, { setType: 'working' })` without the suggestion; `addSet` in `EntryCard` passes `suggestion?.reps/loadKg/seconds`.
+- **Remediation**: compute the suggestion before adding the first set (or add the first set from `EntryCard` once the suggestion is known) so every set carries the plan.
+
+#### 5. Occam's Razor – Warning (duplicated reason)
+- **Observed**: "Withheld: month not eligible, month not eligible".
+- **Evidence / location**: `ReportScreen.tsx` Training Score reasons joined from both components.
+- **Remediation**: de-duplicate reasons before joining.
+
+### Not assessed — evidence needed
+- Pareto: usage data for the six tabs and the logger actions.
+- Not observed live this session (graded from source where a law needed it): the import confirmation and "Restore previous data…" flow (needs a backup file), a report with scores (only an ineligible month existed in the seeded data), the custom date range on Trends, onboarding at 375 px.
+
+### Conformance notes (not scored)
+- Possible WCAG 2.5.8 failure: 2D body-map regions under 24×24 CSS px with adjacent regions (spacing test fails); no equivalent control elsewhere on the page.
+- "Table view" `<summary>` on Trends is 303×24 px: at the 24 px minimum, not adjacent to another target.
+- Checkboxes render at 28×28 but sit under 44 px-tall labels with `cursor: pointer` (the label is the real target).
+- Not a WCAG audit: no contrast, keyboard or screen-reader checks were made here; the earlier Polish pass covered contrast pairs via the `ui-styles` ledger.
+
+### Audit-completeness checklist
+- [x] One row per law, evidence sources listed, every graded row cites an observation.
+- [x] The one Not assessed row names the evidence needed; no N/A rows.
+- [x] Score recomputed: 14 + 4×0.5 = 16 over 19 graded = 84.2% → Good, with friction.
+- [x] Blocking rule checked (Fail is in Settings/onboarding, not on check-in or logging); scope and conformance notes included.
