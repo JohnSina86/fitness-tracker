@@ -1,0 +1,111 @@
+{
+  "app": { "name": "Fitness Tracker" },
+  "nav": { "home": "Home", "checkin": "Check-in", "workouts": "Workouts", "trends": "Trends", "report": "Report", "settings": "Settings" },
+  "common": {
+    "save": "Save", "cancel": "Cancel", "continue": "Continue", "back": "Back", "done": "Done", "delete": "Delete",
+    "kg": "kg", "cm": "cm", "h": "h", "l": "L", "min": "min", "bpm": "bpm", "sec": "s",
+    "optional": "optional", "required": "required", "loading": "Loading…", "notEnoughData": "Not enough data",
+    "yes": "Yes", "no": "No"
+  },
+  "db": {
+    "openFailed": "The database could not be opened.",
+    "migrationFailed": "The database could not be upgraded. Your data has not been changed.",
+    "foreignKeysOff": "Database integrity checks are off on this device. Refusing to continue.",
+    "retry": "Try again"
+  },
+  "onboarding": {
+    "title": "Set up your profile",
+    "intro": "Everything stays on this phone. These values feed the estimates; you can change them later in Settings.",
+    "name": "Name",
+    "dob": "Date of birth",
+    "dobHint": "Used for the heart-rate estimate (max HR ≈ 208 − 0.7 × age).",
+    "height": "Height",
+    "sex": "Sex",
+    "sexHint": "Used for the cardio-load formula and the body model.",
+    "male": "Male", "female": "Female",
+    "language": "Language",
+    "calendar": "Report calendar",
+    "calendarHint": "Monthly reports follow this calendar. Changing it later starts a new report series.",
+    "gregorian": "Gregorian", "jalali": "Jalali (Persian)",
+    "restingHr": "Resting heart rate",
+    "restingHrHint": "Measure it lying down after waking. Needed for cardio load; you can add it later.",
+    "finish": "Start",
+    "errors": {
+      "name": "Enter a name.",
+      "dob": "Enter a valid date of birth (age 10–100).",
+      "height": "Enter a height between 100 and 250 cm.",
+      "restingHr": "Enter a resting heart rate between 25 and 150."
+    }
+  },
+  "settings": {
+    "title": "Settings",
+    "profile": "Profile",
+    "scoring": "Scoring",
+    "bias": "Training Score bias",
+    "biasHint": "{{strength}}% strength / {{cardio}}% cardio load. Changing it makes earlier reports non-comparable.",
+    "cardioTarget": "Weekly cardio-load target",
+    "cardioTargetHint": "Mean weekly TRIMP that scores 100. This is a product choice, not a norm.",
+    "notifications": "Reminders",
+    "notifyEnabled": "Daily check-in reminder",
+    "notifyTime": "Reminder time",
+    "notifyHint": "Delivered around this time, not exactly.",
+    "display": "Display",
+    "reducedMotion": "Reduce motion",
+    "reducedMotionHint": "Turns off glitch and pulse effects on the body model.",
+    "calendarWarning": "Changing the report calendar starts a new report series. Existing reports keep their calendar.",
+    "restingHrUpdate": "Update resting HR (from today)",
+    "saved": "Saved",
+    "about": "About",
+    "aboutStorage": "All data is stored on this phone. Android may include app data in Google backup; use Export for a backup you control."
+  },
+  "checkin": {
+    "title": "Daily check-in",
+    "today": "Today",
+    "prevDay": "Previous day",
+    "nextDay": "Next day",
+    "complete": "Complete",
+    "progress": "{{n}} of {{total}} filled",
+    "savedStatus": "Saved",
+    "sleep": "Sleep last night",
+    "sleepHint": "Hours, to the nearest half hour. Not counting naps.",
+    "nap": "Nap yesterday",
+    "napHint": "0 if none.",
+    "water": "Water yesterday",
+    "waterHint": "A glass is about 0.25 L.",
+    "intake": "Food yesterday vs your normal",
+    "intakeHint": "A relative rating, not calories.",
+    "intakeFarLess": "far less",
+    "intakeNormal": "normal",
+    "intakeFarMore": "far more",
+    "weight": "Weight this morning",
+    "weightHint": "Last weigh-in: {{last}} kg. Same conditions each time (after waking, before eating).",
+    "weightHintFirst": "Same conditions each time (after waking, before eating).",
+    "stress": "Stress yesterday",
+    "stressLow": "none",
+    "stressHigh": "extreme",
+    "unusual": {
+      "title": "Unusual values — save anyway?",
+      "sleep": "Sleep {{h}} h is unusually long.",
+      "nap": "Nap {{h}} h is unusually long.",
+      "water": "Water {{l}} L is unusually high.",
+      "weight": "Weight {{kg}} kg differs by more than 3 kg from the last weigh-in ({{last}} kg).",
+      "saveAnyway": "Save anyway",
+      "review": "Go back"
+    }
+  },
+  "notify": {
+    "checkinTitle": "Daily check-in",
+    "checkinBody": "Log last night's sleep, this morning's weight and yesterday's day.",
+    "checkinBodyLast": "Open the app to keep reminders going.",
+    "reportTitle": "Monthly report is ready",
+    "reportBody": "Your report for {{month}} is available.",
+    "denied": "Reminders are off because notifications are blocked for this app. Enable them in Android settings."
+  },
+  "home": {
+    "greeting": "Hello, {{name}}",
+    "placeholder": "The body model goes here.",
+    "checkinDone": "Today's check-in is complete.",
+    "checkinTodo": "Today's check-in: {{n}} of {{total}} filled.",
+    "goCheckin": "Open check-in"
+  }
+}

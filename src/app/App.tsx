@@ -1,0 +1,88 @@
+import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+import { createHashRouter, Navigate, Outlet, RouterProvider, useNavigate } from 'react-router';
+import { DbProvider, useDb } from './db';
+import { useProfile, useProfileStore } from './profileStore';
+import { Shell } from './Shell';
+import { CheckinScreen } from '@/features/checkin/CheckinScreen';
+import { HomeScreen } from '@/features/home/HomeScreen';
+import { listenForTaps, reconcileNotifications } from '@/platform/notifications';
+import { OnboardingScreen } from '@/features/onboarding/OnboardingScreen';
+import { SettingsScreen } from '@/features/settings/SettingsScreen';
+
+/** Loads the profile once the DB is ready; routes to onboarding when there is none. */
+function ProfileGate() {
+  const db = useDb();
+  const { t } = useTranslation();
+  const loaded = useProfileStore((s) => s.loaded);
+  const load = useProfileStore((s) => s.load);
+  useEffect(() => {
+    void load(db);
+  }, [db, load]);
+  if (!loaded) return <div className="screen"><p>{t('common.loading')}</p></div>;
+  return <Outlet />;
+}
+
+/** Keeps the reminder schedule fresh: on load, on resume, and whenever the relevant profile fields change. */
+function NotificationSync() {
+  const db = useDb();
+  const navigate = useNavigate();
+  const profile = useProfile();
+  const key = `${profile.notifyEnabled}|${profile.notifyTime}|${profile.language}|${profile.reportCalendar}`;
+  useEffect(() => {
+    void reconcileNotifications(db, profile);
+    const onVisible = () => document.visibilityState === 'visible' && void reconcileNotifications(db, profile);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [db, key]);
+  useEffect(() => listenForTaps((route) => navigate(route)), [navigate]);
+  return null;
+}
+
+function RequireProfile() {
+  const profile = useProfileStore((s) => s.profile);
+  if (!profile) return <Navigate to="/onboarding" replace />;
+  return (
+    <>
+      <NotificationSync />
+      <Shell />
+    </>
+  );
+}
+
+function OnboardingRoute() {
+  const profile = useProfileStore((s) => s.profile);
+  return profile ? <Navigate to="/" replace /> : <OnboardingScreen />;
+}
+
+const Placeholder = ({ name }: { name: string }) => <div className="screen"><h1>{name}</h1></div>;
+
+const router = createHashRouter([
+  {
+    element: (
+      <DbProvider>
+        <ProfileGate />
+      </DbProvider>
+    ),
+    children: [
+      { path: '/onboarding', element: <OnboardingRoute /> },
+      {
+        element: <RequireProfile />,
+        children: [
+          { path: '/', element: <HomeScreen /> },
+          { path: '/checkin', element: <CheckinScreen /> },
+          { path: '/workouts', element: <Placeholder name="Workouts" /> },
+          { path: '/trends', element: <Placeholder name="Trends" /> },
+          { path: '/report', element: <Placeholder name="Report" /> },
+          { path: '/settings', element: <SettingsScreen /> },
+          { path: '*', element: <Navigate to="/" replace /> },
+        ],
+      },
+    ],
+  },
+]);
+
+export function App() {
+  return <RouterProvider router={router} />;
+}

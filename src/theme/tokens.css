@@ -1,0 +1,195 @@
+/* ------------------------------------------------------------------
+   Theme: cyberpunk (ui-styles v1.2, tokens-hightech.md)
+   Token block pasted verbatim from the skill, then app-level additions
+   below it. Ledger rows: cyberpunk, D-cyber-card-text, D-cyber-btn-label,
+   D-cyber-btn-hover, D-cyber-focus.
+   Edits to the pasted block: font stacks gained "Vazirmatn" after the
+   Latin face so Persian text uses it when the file is bundled.
+   ------------------------------------------------------------------ */
+.theme-cyberpunk {
+  --ui-bg: #0c0c0e;
+  --ui-surface: #0d0d11;
+  --ui-text: #fcee09;
+  --ui-text-muted: #c9c9d1;
+  --ui-accent: #fcee09;
+  --ui-on-accent: #000000;
+  --ui-border: #fcee09;
+  --ui-focus: #00f0ff;
+  --ui-radius: 0;
+  --ui-shadow: none;
+  --ui-font-display: "Rajdhani", "Vazirmatn", ui-sans-serif, system-ui, sans-serif;
+  --ui-font-body: "Chakra Petch", "Vazirmatn", ui-sans-serif, system-ui, sans-serif;
+  /* cut corners: see the catalog recipe — never clip-path the focusable element itself */
+
+  /* App additions (decorative only unless a ledger row says otherwise) */
+  --ui-cyan: #00f0ff;        /* hover fill with black text (D-cyber-btn-hover 14.91) */
+  --ui-magenta: #ff0055;     /* decor only */
+  --ui-surface-2: #121218;   /* raised panel; text on it is re-verified below */
+  --ui-border-muted: #3a3a45;/* hairlines, not control boundaries */
+  --ui-cut: 12px;
+  --ui-glow: 0 0 8px rgba(252, 238, 9, 0.35);
+}
+
+/* Recomputed pairs for app additions (WCAG relative luminance, sRGB):
+   #fcee09 on #121218 → 15.3:1   #c9c9d1 on #121218 → 11.2:1   #000000 on #00f0ff → 14.9:1
+   #00f0ff on #0c0c0e → 13.9:1 (focus, ≥3:1)  #ff0055 on #0c0c0e → 4.4:1 (fails 4.5 → decor only) */
+
+/* ---- guardrails (guardrails.md) ---- */
+:where([class*="theme-"]):focus-visible,
+:where([class*="theme-"]) :focus-visible {
+  outline: 3px solid var(--ui-focus);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :where([class*="theme-"]) *,
+  :where([class*="theme-"]) *::before,
+  :where([class*="theme-"]) *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  :where([class*="theme-"]) [data-ui-motion] { transform: none !important; translate: none !important; rotate: none !important; }
+}
+/* In-app reduced-motion setting mirrors the OS preference. */
+:where([class*="theme-"]).reduced-motion *,
+:where([class*="theme-"]).reduced-motion *::before,
+:where([class*="theme-"]).reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+@media (forced-colors: active) {
+  .cyber-btn, .cyber-card, .cyber-input { border: 1px solid ButtonText; }
+  .cyber-card { border-color: CanvasText; }
+}
+
+/* ---- base ---- */
+*, *::before, *::after { box-sizing: border-box; }
+html, body, #root { min-height: 100%; }
+body {
+  margin: 0;
+  background: var(--ui-bg);
+  color: var(--ui-text-muted); /* body copy is the muted grey: 11.78:1, avoids long reading in yellow */
+  font: 400 1rem/1.5 var(--ui-font-body);
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+h1, h2, h3, h4 { font-family: var(--ui-font-display); color: var(--ui-text); letter-spacing: 0.04em; text-transform: uppercase; margin: 0 0 0.5em; }
+h1 { font-size: 1.75rem; } h2 { font-size: 1.375rem; } h3 { font-size: 1.125rem; }
+p { margin: 0 0 1em; }
+a { color: var(--ui-text); }
+label { color: var(--ui-text); font-family: var(--ui-font-display); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; font-size: 0.8125rem; }
+small, .muted { color: var(--ui-text-muted); }
+hr { border: 0; border-top: 1px solid var(--ui-border-muted); margin: 16px 0; }
+
+/* Persian: RTL mirror; digits stay logical, numbers displayed via formatter. */
+html[dir="rtl"] body { letter-spacing: 0; }
+html[dir="rtl"] h1, html[dir="rtl"] h2, html[dir="rtl"] h3, html[dir="rtl"] label { letter-spacing: 0; text-transform: none; }
+
+/* ---- Cyberpunk recipe (styles-catalog.md §4): cut corners drawn on
+       pseudo-elements, never on the focusable element itself ---- */
+.cyber-card, .cyber-btn {
+  position: relative;
+  isolation: isolate;
+  background: none;
+}
+.cyber-card::before, .cyber-card::after, .cyber-btn::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  --cut: var(--ui-cut);
+  clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut)));
+}
+.cyber-card { color: var(--ui-text-muted); padding: 20px; filter: drop-shadow(var(--ui-glow)); }
+.cyber-card::before { inset: 0; background: var(--ui-border); }
+.cyber-card::after  { inset: 1px; background: var(--ui-surface); }
+.cyber-card.quiet { filter: none; }
+.cyber-card.quiet::before { background: var(--ui-border-muted); }
+
+.cyber-btn {
+  color: var(--ui-on-accent);
+  border: 0;
+  font: 700 1rem/1 var(--ui-font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  min-height: 48px;
+  min-width: 48px;
+  padding: 12px 24px;
+  cursor: pointer;
+  filter: drop-shadow(var(--ui-glow));
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+}
+.cyber-btn::before { inset: 0; --cut: 10px; background: var(--ui-accent); transition: background 0.2s ease; }
+.cyber-btn:hover::before, .cyber-btn:active::before { background: var(--ui-cyan); }
+.cyber-btn:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 4px; }
+.cyber-btn:disabled { cursor: not-allowed; filter: none; }
+.cyber-btn:disabled::before { background: var(--ui-border-muted); }
+.cyber-btn:disabled { color: var(--ui-text-muted); } /* #c9c9d1 on #3a3a45 → 7.3:1 */
+.cyber-btn.ghost { color: var(--ui-text); filter: none; }
+.cyber-btn.ghost::before { background: transparent; box-shadow: inset 0 0 0 1px var(--ui-border); }
+.cyber-btn.ghost:hover::before { background: rgba(252, 238, 9, 0.08); }
+html[dir="rtl"] .cyber-btn { letter-spacing: 0; text-transform: none; }
+
+/* Inputs are replaced elements (no pseudo-elements), so they get a real border, no cut corners. */
+.cyber-input {
+  color: var(--ui-text);
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  font: 1.0625rem var(--ui-font-body);
+  background: var(--ui-surface);
+  color-scheme: dark;
+}
+.cyber-input::placeholder { color: var(--ui-text-muted); opacity: 0.8; }
+.cyber-input:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+select.cyber-input { appearance: none; }
+select.cyber-input option { background: var(--ui-surface); color: var(--ui-text); }
+
+/* ---- layout primitives ---- */
+.screen { padding: 16px; padding-bottom: calc(80px + env(safe-area-inset-bottom)); max-width: 640px; margin: 0 auto; }
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field .hint { font-size: 0.875rem; color: var(--ui-text-muted); }
+.field .error { font-size: 0.875rem; color: var(--ui-cyan); } /* 13.9:1 on bg; cyan, not magenta, for readable errors */
+
+/* Segmented choice (radios styled as buttons) */
+.seg { display: flex; gap: 8px; flex-wrap: wrap; }
+.seg label { position: relative; display: inline-flex; align-items: center; justify-content: center; min-height: 48px; min-width: 48px; padding: 10px 16px; cursor: pointer; color: var(--ui-text); box-shadow: inset 0 0 0 1px var(--ui-border-muted); font-size: 0.9375rem; }
+.seg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.seg input:checked + span { color: var(--ui-on-accent); }
+.seg label:has(input:checked) { background: var(--ui-accent); box-shadow: none; }
+.seg label:has(input:focus-visible) { outline: 3px solid var(--ui-focus); outline-offset: 3px; }
+
+.seg.scale label { min-width: 48px; padding: 10px 0; flex: 1 0 48px; }
+.anchors { gap: 16px; }
+.stepper .row { margin-top: 8px; }
+.stepper .row .cyber-btn { flex: 1; }
+a.cyber-btn { text-decoration: none; }
+
+/* Bottom tab bar */
+.tabbar {
+  position: fixed; inset-inline: 0; bottom: 0; z-index: 10;
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+  background: var(--ui-surface); border-top: 1px solid var(--ui-border-muted);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.tabbar a {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 56px; text-decoration: none; color: var(--ui-text-muted);
+  font: 600 0.75rem/1 var(--ui-font-display); letter-spacing: 0.06em; text-transform: uppercase;
+}
+.tabbar a[aria-current="page"] { color: var(--ui-text); box-shadow: inset 0 3px 0 var(--ui-accent); }
+.tabbar a:focus-visible { outline-offset: -3px; }
+html[dir="rtl"] .tabbar a { letter-spacing: 0; text-transform: none; }
+
+/* Scanline overlay — decorative, static (no animation → no flashing) */
+.scanlines::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 1;
+  background: repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0 1px, transparent 1px 3px);
+}
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
