@@ -193,3 +193,24 @@ The user rejected the capsule figure too ("this is not it") and asked for a prom
 | I3-14 | low | Accept | The report chart follows the range selector (periods ending inside the range) with a label saying so. |
 
 GLB version 2 (built from the updated `tools/build_body.py`, byte-identical to the user's delivered files) replaced version 1 after this inspection; it is uninspected.
+
+**Budget change — 2026-10-02:** user chose "fix round 3" after inspection 3; MAX_FIX_ROUNDS raised to 3 and MAX_INSPECTION_ROUNDS to 4 (one inspection after the fixes; if it still returns REVISE the loop stops and ships with the residual list).
+
+### Fix round 3 (of 3) — 2026-10-02
+| ID | Action taken |
+|---|---|
+| I3-01 / I3-02 | The pre-import copy is written only to app-private durable storage (`safety/pre-import-latest.json`, never Documents or the cache). Backup screen: "Restore previous data" (validates the copy and swaps it in; the replaced data becomes the new copy) and "Share that copy"; the confirmation and the post-import panel describe exactly this. |
+| I3-03 | `performImport` runs snapshot → private write → `importAll` inside one `db.tx`; the connection's FIFO lock excludes every other writer for the whole swap (`importAll` now takes a `DbExecutor`). |
+| I3-04 | `NumInput` reports validity per field to the screen (`invalidCount`); invalid text withdraws that field's queued prefix (`SetAutosave.dropField`) and a stored value never overwrites text while it is invalid; Finish is disabled and refuses while any field is invalid. |
+| I3-05 | `profileRepo.update` and `restingHrRepo.set` validate against the backup column specs (`ProfileError('invalid_value: …')`); Settings writes resting HR only for whole numbers. Repair path: nothing has shipped, so no stored value can predate the rule. Test. |
+| I3-06 | `seriesChecks` at import: exactly one open series, on the profile's calendar, start order without overlap, closed ones ending on/after their start, first starting no earlier than the profile. Tests. |
+| I3-07 | Revision `muscles_json` must have unique keys and the latest revision's map must equal `exercise_muscle`. Tests. |
+| I3-08 | `closedPeriodsOf`: boundary = min(end_date + 1, today) and every published period must end before today. Test with an imported future end date. |
+| I3-09 | `reportChecks` at import: calendar equals the series', key/start/end equal the calendar's month containing `period_start`; `reportRepo.recompute` rewrites calendar and bounds from the computed period. Tests. |
+| I3-10 | `lastSession` takes the latest workout containing the exercise, then every entry of that exercise in it (position order, same mode as the last entry). Test: an earlier missed-rep occurrence makes rule 1 win. |
+| I3-11 | Library: Archive/Restore only toggle `archived`; "Delete" appears on archived exercises, asks for confirmation, and is refused (with a notice) when any workout uses the exercise. |
+| I3-12 | `FrameBudget` treats only gaps over 1 s as idle; 330 ms frames (3 fps) now count toward the fallback. |
+| I3-13 | Monthly chart ticks and tooltips use a label formatted with each report's retained calendar. |
+| I3-14 | The monthly chart is titled "… · all months" (it does not follow the range selector, by design, and says so). |
+
+Proof: `npx vitest run` → 196 passed; `npx tsc --noEmit -p tsconfig.json` clean. Next: inspection 4 (last; a REVISE there ends the loop with a residual list).

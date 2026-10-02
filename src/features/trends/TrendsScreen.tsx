@@ -111,13 +111,16 @@ export function TrendsScreen() {
     const res = r.results;
     const row = {
       month: r.periodStart,
+      // Labelled with the calendar the report was computed under, not today's setting.
+      label: fmtMonth(r.periodStart, r.calendar, lang),
       s: res.strength.component.status === 'available' ? res.strength.component.value : null,
       c: res.cardio.component.status === 'available' ? res.cardio.component.value : null,
       ts: res.trainingScore.status === 'available' ? res.trainingScore.value : null,
       broken: i > 0 && reports[i - 1]!.rulesKey !== r.rulesKey,
     };
-    return row.broken ? [{ month: `${r.periodStart}#gap`, s: null, c: null, ts: null, broken: false }, row] : [row];
+    return row.broken ? [{ month: `${r.periodStart}#gap`, label: '', s: null, c: null, ts: null, broken: false }, row] : [row];
   });
+  const monthLabel = new Map(reportRows.map((r) => [r.month, r.label]));
 
   return (
     <div className="screen stack">
@@ -172,13 +175,13 @@ export function TrendsScreen() {
           <p className="hint">{t('trends.e1rmNote')}</p>
         </ChartCard>
 
-        <ChartCard title={t('trends.reports')} lang={lang} empty={reports.length === 0} tableHead={[t('trends.month'), t('report.strength'), t('report.cardio'), t('report.trainingScore')]} table={reports.map((r) => [fmtMonth(r.periodStart, r.calendar, lang), idx(r.results.strength.component, lang), idx(r.results.cardio.component, lang), idx(r.results.trainingScore, lang)])}>
+        <ChartCard title={`${t('trends.reports')} · ${t('trends.allMonths')}`} lang={lang} empty={reports.length === 0} tableHead={[t('trends.month'), t('report.strength'), t('report.cardio'), t('report.trainingScore')]} table={reports.map((r) => [fmtMonth(r.periodStart, r.calendar, lang), idx(r.results.strength.component, lang), idx(r.results.cardio.component, lang), idx(r.results.trainingScore, lang)])}>
           <ResponsiveContainer width="100%" height={240}>
             <LineChart data={reportRows} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
               <CartesianGrid stroke="var(--viz-grid)" vertical={false} />
-              <XAxis dataKey="month" tickFormatter={(m: string) => (m.endsWith('#gap') ? '' : fmtMonth(m, cal, lang).slice(0, 3))} stroke="var(--viz-axis)" tick={{ fill: 'var(--viz-ink)', fontSize: 11 }} />
+              <XAxis dataKey="month" tickFormatter={(m: string) => (monthLabel.get(m) ?? '').slice(0, 3)} stroke="var(--viz-axis)" tick={{ fill: 'var(--viz-ink)', fontSize: 11 }} />
               <YAxis domain={[0, 100]} stroke="var(--viz-axis)" tick={{ fill: 'var(--viz-ink)', fontSize: 11 }} width={32} tickFormatter={(v: number) => fmtNum(v, lang)} />
-              <Tooltip contentStyle={tooltipStyle} labelFormatter={(m) => (String(m).endsWith('#gap') ? t('trends.rulesChanged') : fmtMonth(String(m), cal, lang))} formatter={(v, name) => [fmtNum(Number(v), lang), String(name)]} />
+              <Tooltip contentStyle={tooltipStyle} labelFormatter={(m) => (String(m).endsWith('#gap') ? t('trends.rulesChanged') : (monthLabel.get(String(m)) ?? String(m)))} formatter={(v, name) => [fmtNum(Number(v), lang), String(name)]} />
               <Legend wrapperStyle={{ color: 'var(--viz-ink)', fontSize: 12 }} />
               {reportRows.filter((r) => r.month.endsWith('#gap')).map((r) => <ReferenceLine key={r.month} x={r.month} stroke="var(--viz-axis)" label={{ value: t('trends.rulesChanged'), fill: 'var(--viz-ink)', fontSize: 10, position: 'top' }} />)}
               <Line type="monotone" dataKey="s" name={t('report.strength')} stroke="var(--series-1)" strokeWidth={2} dot={{ r: 4, fill: 'var(--series-1)', stroke: 'var(--viz-surface)', strokeWidth: 2 }} connectNulls={false} isAnimationActive={false} />

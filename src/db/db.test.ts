@@ -171,6 +171,9 @@ describe('profile + resting HR repos', () => {
     expect(await restingHrRepo.effectiveAt(db, '2026-03-01')).toBe(62);
     expect(await restingHrRepo.effectiveAt(db, '2026-06-01')).toBe(58);
     await restingHrRepo.set(db, '2026-06-01', 57);
+    // Writers refuse what their own backups would (I3-05): fractional bpm, out-of-range bias.
+    await expect(restingHrRepo.set(db, '2026-06-01', 65.5)).rejects.toThrow(/invalid_value/);
+    await expect(profileRepo.update(db, { trainingScoreBias: 2 })).rejects.toThrow(/invalid_value/);
     expect(await restingHrRepo.effectiveAt(db, '2026-09-01')).toBe(57);
   });
 });

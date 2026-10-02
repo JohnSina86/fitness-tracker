@@ -1,7 +1,8 @@
+import { isLocalDate, periodContaining } from '@/domain/calendar';
 import { isPerformedCardio, isPerformedSet } from '@/domain/performed';
-import type { SetType, TrackingMode } from '@/domain/types';
+import type { Calendar, SetType, TrackingMode } from '@/domain/types';
 import { MIGRATIONS } from '../migrations';
-import type { Db } from '../types';
+import type { DbExecutor } from '../types';
 import type { BackupEnvelope, Row } from './exportData';
 import { BACKUP_FORMAT, BACKUP_TABLES, BACKUP_VERSION, checkValue } from './schema';
 
@@ -97,12 +98,27 @@ function exerciseChecks(data: Record<string, Row[]>, err: (m: string) => void) {
     if (r.type === 'resistance' && !hasPrimary) err(`${label} needs a primary muscle`);
   };
   const primaryByExercise = new Set<string>();
-  for (const m of data.exercise_muscle ?? []) if (m.role === 'primary') primaryByExercise.add(String(m.exercise_id));
+  const muscleMapByExercise = new Map<string, string>();
+  const canonical = (pairs: Array<[string, string]>) => JSON.stringify([...pairs].sort((a, b) => a[0].localeCompare(b[0])));
+  {
+    const byExercise = new Map<string, Array<[string, string]>>();
+    for (const m of data.exercise_muscle ?? []) {
+      if (m.role === 'primary') primaryByExercise.add(String(m.exercise_id));
+      const list = byExercise.get(String(m.exercise_id)) ?? [];
+      list.push([String(m.muscle), String(m.role)]);
+      byExercise.set(String(m.exercise_id), list);
+    }
+    for (const [id, pairs] of byExercise) muscleMapByExercise.set(id, canonical(pairs));
+  }
   const revisions = new Map<string, Row[]>();
+  const revisionMuscles = new Map<string, string>();
   (data.exercise_revision ?? []).forEach((r, i) => {
     let hasPrimary = false;
     try {
-      hasPrimary = (JSON.parse(String(r.muscles_json)) as Array<[string, string]>).some((m) => m[1] === 'primary');
+      const pairs = JSON.parse(String(r.muscles_json)) as Array<[string, string]>;
+      hasPrimary = pairs.some((m) => m[1] === 'primary');
+      if (new Set(pairs.map((m) => m[0])).size !== pairs.length) err(`exercise_revision[${i}] muscles_json repeats a muscle`);
+      revisionMuscles.set(String(r.id), canonical(pairs));
     } catch {
       /* already reported by the column check */
     }
@@ -120,6 +136,9 @@ function exerciseChecks(data: Record<string, Row[]>, err: (m: string) => void) {
     for (const col of ['type', 'tracking_mode', 'equipment', 'benchmark'] as const) {
       if ((latest[col] ?? null) !== (e[col] ?? null)) err(`exercise[${i}] latest revision ${col} does not match the exercise`);
     }
+    // The library (exercise_muscle) and what new workouts record (latest muscles_json) must agree.
+    const latestMuscles = revisionMuscles.get(String(latest.id));
+    if (latestMuscles !== undefined && latestMuscles !== (muscleMapByExercise.get(String(e.id)) ?? '[]')) err(`exercise[${i}] latest revision muscles do not match exercise_muscle`);
   });
 }
 
@@ -129,8 +148,46 @@ function exerciseChecks(data: Record<string, Row[]>, err: (m: string) => void) {
  * non-cardio entries and cardio rows only to cardio entries; a completed
  * workout must contain at least one performed entry.
  */
+/**
+ * The series timeline the app's writers produce: exactly one open series, on
+ * the profile's calendar, series in start order without overlap, each closed
+ * one ending on or after its start, and the first starting no earlier than
+ * the profile was created. Without this an accepted file could leave the app
+ * with no series (no reports ever) or two open ones.
+ */
+function seriesChecks(data: Record<string, Row[]>, err: (m: string) => void) {
+  const profile = data.profile?.[0];
+  const series = [...(data.report_series ?? [])].sort((a, b) => String(a.start_date).localeCompare(String(b.start_date)));
+  const open = series.filter((s) => s.end_date === null || s.end_date === undefined);
+  if (open.length !== 1) return err(`report_series: expected exactly one open series, found ${open.length}`);
+  if (profile && open[0]!.calendar !== profile.report_calendar) err(`report_series: the open series calendar (${String(open[0]!.calendar)}) differs from the profile (${String(profile.report_calendar)})`);
+  if (profile && series[0] && String(series[0].start_date) < String(profile.created_local_date)) err('report_series[0] starts before the profile was created');
+  series.forEach((s, i) => {
+    if (s.end_date !== null && s.end_date !== undefined && String(s.end_date) < String(s.start_date)) err(`report_series[${i}] ends before it starts`);
+    const next = series[i + 1];
+    if (!next) return;
+    if (s.end_date === null || s.end_date === undefined) err(`report_series[${i}] is open but another series follows it`);
+    else if (String(next.start_date) <= String(s.end_date)) err(`report_series[${i + 1}] overlaps the previous series`);
+  });
+}
+
+/** Stored report rows must describe a real period of their series' calendar: key, start and end as the calendar defines them. */
+function reportChecks(data: Record<string, Row[]>, err: (m: string) => void) {
+  const seriesById = new Map((data.report_series ?? []).map((s) => [String(s.id), s]));
+  (data.report ?? []).forEach((r, i) => {
+    const s = seriesById.get(String(r.series_id));
+    if (!s) return; // dangling reference already reported
+    if (r.calendar !== s.calendar) return err(`report[${i}] calendar differs from its series`);
+    if (!isLocalDate(r.period_start)) return; // reported by the column check
+    const p = periodContaining(r.period_start, r.calendar as Calendar);
+    if (p.key !== r.period_key || p.start !== r.period_start || p.end !== r.period_end) err(`report[${i}] period ${String(r.period_key)} does not match the ${String(r.calendar)} month containing ${String(r.period_start)}`);
+  });
+}
+
 function crossRowChecks(data: Record<string, Row[]>, err: (m: string) => void) {
   exerciseChecks(data, err);
+  seriesChecks(data, err);
+  reportChecks(data, err);
   const modeByRevision = new Map<string, TrackingMode>();
   for (const r of data.exercise_revision ?? []) modeByRevision.set(String(r.id), r.tracking_mode as TrackingMode);
   const modeByEntry = new Map<string, TrackingMode>();
@@ -168,7 +225,7 @@ function crossRowChecks(data: Record<string, Row[]>, err: (m: string) => void) {
  * reports are untrusted caches and are marked `stale` so they are recomputed
  * on next open. The caller is responsible for the pre-import safety export.
  */
-export async function importAll(db: Db, envelope: BackupEnvelope): Promise<void> {
+export async function importAll(db: DbExecutor, envelope: BackupEnvelope): Promise<void> {
   await db.tx(async (t) => {
     for (const table of [...BACKUP_TABLES].reverse()) await t.run(`DELETE FROM ${table.name}`);
     for (const table of BACKUP_TABLES) {

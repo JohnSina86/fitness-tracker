@@ -80,6 +80,15 @@ class SetAutosave {
     this.take(setId);
   }
 
+  /** Forgets one queued field (the text became invalid after a valid prefix was queued), keeping the rest. */
+  dropField(setId: string, field: keyof SetPatch): void {
+    const p = this.pending.get(setId);
+    if (!p || !(field in p.patch)) return;
+    const { [field]: _dropped, ...rest } = p.patch;
+    if (Object.keys(rest).length === 0) this.cancel(setId);
+    else this.pending.set(setId, { ...p, patch: rest });
+  }
+
   /** Writes everything pending; throws the first failure after attempting all. */
   async flush(): Promise<void> {
     let failure: unknown = null;
@@ -121,6 +130,15 @@ export function WorkoutScreen() {
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<Record<string, Suggestion | null>>({});
+  // Fields whose current text cannot be stored; Finish waits for them (what the screen shows must be what is saved).
+  const invalidFields = useRef(new Set<string>());
+  const [invalidCount, setInvalidCount] = useState(0);
+  const validity: Validity = useCallback((id, ok) => {
+    const set = invalidFields.current;
+    if (ok) set.delete(id);
+    else set.add(id);
+    setInvalidCount(set.size);
+  }, []);
 
   const describeError = useCallback((e: unknown) => (e instanceof WorkoutError ? t(`workout.errors.${e.code}`) : String(e)), [t]);
 
@@ -177,6 +195,10 @@ export function WorkoutScreen() {
 
   const complete = async () => {
     setError(null);
+    if (invalidFields.current.size > 0) {
+      setError(t('workout.errors.invalid_value'));
+      return;
+    }
     try {
       await save.flush(); // typed values first; a refused value keeps the workout open
     } catch {
@@ -207,7 +229,7 @@ export function WorkoutScreen() {
       {w.sourceWorkoutId && <p className="hint">{t('workout.repeatedFrom')}</p>}
 
       {w.entries.map((entry) => (
-        <EntryCard key={entry.id} entry={entry} workout={w} lang={lang} dob={profile.dob} suggestion={suggestions[entry.id] ?? null} autosave={save} run={guarded} />
+        <EntryCard key={entry.id} entry={entry} workout={w} lang={lang} dob={profile.dob} suggestion={suggestions[entry.id] ?? null} autosave={save} run={guarded} validity={validity} />
       ))}
 
       {picking ? (
@@ -225,18 +247,20 @@ export function WorkoutScreen() {
 
       <div className="row">
         {isDraft && (
-          <button type="button" className="cyber-btn" disabled={!hasPerformedEntry(w)} onClick={() => void complete()}>{t('workout.finish')}</button>
+          <button type="button" className="cyber-btn" disabled={!hasPerformedEntry(w) || invalidCount > 0} onClick={() => void complete()}>{t('workout.finish')}</button>
         )}
         <button type="button" className="cyber-btn ghost" onClick={() => void remove()}>{isDraft ? t('workout.discard') : t('common.delete')}</button>
       </div>
       {isDraft && !hasPerformedEntry(w) && <p className="hint">{t('workout.finishHint')}</p>}
+      {isDraft && invalidCount > 0 && <p className="hint">{t('workout.invalidFieldsHint')}</p>}
     </div>
   );
 }
 
 type Run = (action: () => Promise<void>) => Promise<void>;
+type Validity = (fieldId: string, ok: boolean) => void;
 
-function EntryCard({ entry, workout, lang, dob, suggestion, autosave, run }: { entry: WorkoutEntry; workout: Workout; lang: Language; dob: string; suggestion: Suggestion | null; autosave: SetAutosave; run: Run }) {
+function EntryCard({ entry, workout, lang, dob, suggestion, autosave, run, validity }: { entry: WorkoutEntry; workout: Workout; lang: Language; dob: string; suggestion: Suggestion | null; autosave: SetAutosave; run: Run; validity: Validity }) {
   const { t } = useTranslation();
   const db = useDb();
   const mode = entry.exercise.trackingMode;
@@ -271,7 +295,7 @@ function EntryCard({ entry, workout, lang, dob, suggestion, autosave, run }: { e
       )}
 
       {mode === 'cardio' ? (
-        <CardioEditor entry={entry} workoutDate={workout.localDate} dob={dob} lang={lang} run={run} />
+        <CardioEditor entry={entry} workoutDate={workout.localDate} dob={dob} lang={lang} run={run} validity={validity} />
       ) : (
         <>
           <div className="sets">
@@ -284,7 +308,7 @@ function EntryCard({ entry, workout, lang, dob, suggestion, autosave, run }: { e
               <span />
             </div>
             {entry.sets.map((s, i) => (
-              <SetRow key={s.id} index={i} set={s} mode={mode} benchmark={entry.exercise.benchmark !== null} lang={lang} autosave={autosave} run={run} />
+              <SetRow key={s.id} index={i} set={s} mode={mode} benchmark={entry.exercise.benchmark !== null} lang={lang} autosave={autosave} run={run} validity={validity} />
             ))}
           </div>
           <button type="button" className="cyber-btn ghost" onClick={() => void addSet()}>{t('workout.addSet')}</button>
@@ -295,10 +319,17 @@ function EntryCard({ entry, workout, lang, dob, suggestion, autosave, run }: { e
   );
 }
 
-function SetRow({ index, set, mode, benchmark, lang, autosave, run }: { index: number; set: SetEntry; mode: TrackingMode; benchmark: boolean; lang: Language; autosave: SetAutosave; run: Run }) {
+function SetRow({ index, set, mode, benchmark, lang, autosave, run, validity }: { index: number; set: SetEntry; mode: TrackingMode; benchmark: boolean; lang: Language; autosave: SetAutosave; run: Run; validity: Validity }) {
   const { t } = useTranslation();
   const db = useDb();
   const save = (patch: SetPatch) => autosave.queue(set.id, patch);
+  // A numeric field: a valid value is queued; text that turns invalid afterwards withdraws that field's queued value.
+  const num = (field: 'loadKg' | 'reps' | 'seconds') => ({
+    fieldId: `${set.id}:${field}`,
+    validity,
+    onChange: (v: number | null) => save({ [field]: v }),
+    onInvalid: () => autosave.dropField(set.id, field),
+  });
 
   // "Use plan" is the later, explicit action: it wins over a value typed a moment ago,
   // but other pending fields (RPE, set type) are kept and written in the same update.
@@ -332,11 +363,11 @@ function SetRow({ index, set, mode, benchmark, lang, autosave, run }: { index: n
         {SET_TYPES.map((st) => <option key={st} value={st}>{t(`workout.setTypes.${st}`)}</option>)}
       </select>
       {isHold ? (
-        <NumInput value={set.seconds} planned={set.plannedSeconds} lang={lang} label={t('common.sec')} integer max={LIMIT.seconds} onChange={(v) => save({ seconds: v })} />
+        <NumInput value={set.seconds} planned={set.plannedSeconds} lang={lang} label={t('common.sec')} integer max={LIMIT.seconds} {...num('seconds')} />
       ) : (
-        <NumInput value={set.loadKg} planned={set.plannedLoadKg} lang={lang} label={t('common.kg')} max={LIMIT.loadKg} onChange={(v) => save({ loadKg: v })} />
+        <NumInput value={set.loadKg} planned={set.plannedLoadKg} lang={lang} label={t('common.kg')} max={LIMIT.loadKg} {...num('loadKg')} />
       )}
-      {!isHold && <NumInput value={set.reps} planned={set.plannedReps} lang={lang} label={t('workout.reps')} integer max={LIMIT.reps} onChange={(v) => save({ reps: v })} />}
+      {!isHold && <NumInput value={set.reps} planned={set.plannedReps} lang={lang} label={t('workout.reps')} integer max={LIMIT.reps} {...num('reps')} />}
       <select className="cyber-input compact" value={set.rpe ?? ''} aria-label="RPE" onChange={(e) => save({ rpe: e.target.value === '' ? null : Number(e.target.value) })}>
         <option value="">–</option>
         {RPE_VALUES.map((r) => <option key={r} value={r}>{lang === 'fa' ? toPersianDigits(r) : r}</option>)}
@@ -360,16 +391,24 @@ function SetRow({ index, set, mode, benchmark, lang, autosave, run }: { index: n
  * where an integer is required) is marked invalid and never sent, so the
  * field cannot show as recorded what was not saved.
  */
-function NumInput({ value, planned, lang, label, integer, min = 0, max = Infinity, onChange }: { value: number | null; planned: number | null; lang: Language; label: string; integer?: boolean; min?: number; max?: number; onChange: (v: number | null) => void }) {
+function NumInput({ value, planned, lang, label, integer, min = 0, max = Infinity, fieldId, validity, onChange, onInvalid }: { value: number | null; planned: number | null; lang: Language; label: string; integer?: boolean; min?: number; max?: number; fieldId?: string; validity?: Validity; onChange: (v: number | null) => void; onInvalid?: () => void }) {
   const { t } = useTranslation();
   const fmt = (v: number | null) => (v === null ? '' : lang === 'fa' ? toPersianDigits(v) : String(v));
   const [text, setText] = useState(fmt(value));
   const [invalid, setInvalid] = useState(false);
+  const invalidRef = useRef(false);
+  const report = (ok: boolean) => {
+    invalidRef.current = !ok;
+    setInvalid(!ok);
+    if (fieldId && validity) validity(fieldId, ok);
+  };
   useEffect(() => {
+    // A stored value arriving while the text is invalid must not erase what the user is typing.
+    if (invalidRef.current) return;
     setText(fmt(value));
-    setInvalid(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, lang]);
+  useEffect(() => () => { if (fieldId && validity) validity(fieldId, true); }, [fieldId, validity]);
   return (
     <input
       className="cyber-input compact"
@@ -383,20 +422,21 @@ function NumInput({ value, planned, lang, label, integer, min = 0, max = Infinit
       onChange={(e) => {
         setText(e.target.value);
         if (e.target.value.trim() === '') {
-          setInvalid(false);
+          report(true);
           onChange(null);
           return;
         }
         const n = parseLocalizedNumber(e.target.value);
         const ok = n !== null && n >= min && n <= max && (!integer || Number.isInteger(n));
-        setInvalid(!ok);
+        report(ok);
         if (ok) onChange(n);
+        else onInvalid?.();
       }}
     />
   );
 }
 
-function CardioEditor({ entry, workoutDate, dob, lang, run }: { entry: WorkoutEntry; workoutDate: string; dob: string; lang: Language; run: Run }) {
+function CardioEditor({ entry, workoutDate, dob, lang, run, validity }: { entry: WorkoutEntry; workoutDate: string; dob: string; lang: Language; run: Run; validity: Validity }) {
   const { t } = useTranslation();
   const db = useDb();
   const c = entry.cardio;
@@ -406,7 +446,7 @@ function CardioEditor({ entry, workoutDate, dob, lang, run }: { entry: WorkoutEn
     <div className="sets">
       <div className="set-head"><span>{t('workout.duration')} ({t('common.min')})</span><span>{t('workout.avgHr')} ({t('common.bpm')})</span></div>
       <div className="set-row cardio">
-        <NumInput value={c?.durationMin ?? null} planned={c?.plannedDurationMin ?? null} lang={lang} label={t('workout.duration')} max={LIMIT.durationMin} onChange={(v) => void run(() => workoutRepo.setCardio(db, entry.id, { durationMin: v }).then(() => undefined))} />
+        <NumInput value={c?.durationMin ?? null} planned={c?.plannedDurationMin ?? null} lang={lang} label={t('workout.duration')} max={LIMIT.durationMin} fieldId={`${entry.id}:duration`} validity={validity} onChange={(v) => void run(() => workoutRepo.setCardio(db, entry.id, { durationMin: v }).then(() => undefined))} />
         <NumInput
           value={c?.avgHr ?? null}
           planned={null}
@@ -415,6 +455,8 @@ function CardioEditor({ entry, workoutDate, dob, lang, run }: { entry: WorkoutEn
           integer
           min={LIMIT.avgHr[0]}
           max={LIMIT.avgHr[1]}
+          fieldId={`${entry.id}:avgHr`}
+          validity={validity}
           onChange={(v) => void run(() => workoutRepo.setCardio(db, entry.id, { avgHr: v, hrFlag: v !== null && v > hrMax }).then(() => undefined))}
         />
       </div>

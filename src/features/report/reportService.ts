@@ -77,10 +77,15 @@ async function loadInput(db: DbExecutor, profile: Profile, series: ReportSeries,
   return { input, inputs, fingerprint };
 }
 
+/**
+ * The periods a series may publish: those that ended before today. A closed
+ * series is additionally bounded by its end date, but never by anything later
+ * than today (an imported future end date, or a clock moved backwards, must
+ * not expose a month that has not finished).
+ */
 function closedPeriodsOf(series: ReportSeries, today: LocalDate): Period[] {
-  // A closed series ends at end_date; its last complete period is the one before the month containing end_date + 1.
-  const boundary = series.endDate ? addDays(series.endDate, 1) : today;
-  return closedPeriodsBetween(series.startDate, boundary, series.calendar).filter((p) => p.start >= series.startDate || p.end >= series.startDate);
+  const boundary = series.endDate && addDays(series.endDate, 1) < today ? addDays(series.endDate, 1) : today;
+  return closedPeriodsBetween(series.startDate, boundary, series.calendar).filter((p) => (p.start >= series.startDate || p.end >= series.startDate) && p.end < today);
 }
 
 /**

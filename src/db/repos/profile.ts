@@ -1,4 +1,5 @@
 import type { Calendar, Language, LocalDate, Sex } from '@/domain/types';
+import { checkValue, columnSpec } from '../backup/schema';
 import { nowIso } from '../ids';
 import type { DbExecutor } from '../types';
 
@@ -78,6 +79,22 @@ const COLUMNS: Record<keyof ProfilePatch, string> = {
 
 const toSql = (v: unknown) => (typeof v === 'boolean' ? (v ? 1 : 0) : (v as string | number));
 
+export class ProfileError extends Error {
+  constructor(public readonly detail: string) {
+    super(`invalid_value: ${detail}`);
+    this.name = 'ProfileError';
+  }
+}
+
+/** The same column specs the backup validator applies, so every stored value can round-trip (integer bpm, bounded targets). */
+function validateValues(table: 'profile' | 'resting_hr', values: Record<string, unknown>): void {
+  for (const [col, v] of Object.entries(values)) {
+    if (v === undefined) continue;
+    const problem = checkValue(v, columnSpec(table, col));
+    if (problem) throw new ProfileError(`${col} ${problem}`);
+  }
+}
+
 export const profileRepo = {
   async get(db: DbExecutor): Promise<Profile | null> {
     const rows = await db.query<Row>('SELECT * FROM profile WHERE id = 1');
@@ -111,6 +128,7 @@ export const profileRepo = {
   },
 
   async update(db: DbExecutor, patch: ProfilePatch): Promise<Profile> {
+    validateValues('profile', { height_cm: patch.heightCm, training_score_bias: patch.trainingScoreBias, cardio_target_weekly: patch.cardioTargetWeekly, dob: patch.dob });
     const entries = Object.entries(patch).filter(([, v]) => v !== undefined) as Array<[keyof ProfilePatch, unknown]>;
     if (entries.length) {
       const sets = entries.map(([k]) => `${COLUMNS[k]} = ?`).join(', ');
@@ -133,6 +151,7 @@ export const restingHrRepo = {
   },
 
   async set(db: DbExecutor, effectiveDate: LocalDate, bpm: number): Promise<void> {
+    validateValues('resting_hr', { bpm, effective_date: effectiveDate });
     const ts = nowIso();
     await db.run(
       `INSERT INTO resting_hr (effective_date, bpm, created_at, updated_at) VALUES (?, ?, ?, ?)

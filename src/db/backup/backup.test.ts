@@ -16,6 +16,7 @@ import { BACKUP_TABLES } from './schema';
 const envelope = (partial: Record<string, unknown[]>) => {
   const data: Record<string, unknown[]> = Object.fromEntries(BACKUP_TABLES.map((t) => [t.name, []]));
   data.profile = [{ id: 1, name: 'A', dob: '1990-01-01', height_cm: 170, sex: 'F', language: 'en', report_calendar: 'gregorian', training_score_bias: 0.5, cardio_target_weekly: 300, notify_time: '09:00', notify_enabled: 1, reduced_motion: 0, tutorial_seen: 0, created_local_date: '2026-09-01', created_at: 't', updated_at: 't' }];
+  data.report_series = [{ id: 'series-open', calendar: 'gregorian', start_date: '2026-09-01', end_date: null, created_at: 't' }];
   return { format: 'fittrack-backup', version: 1, schemaVersion: 1, exportedAt: '2026-10-02T00:00:00.000Z', data: { ...data, ...partial } };
 };
 
@@ -150,6 +151,33 @@ describe('export / validate / import', () => {
     expect(noPrimary.ok).toBe(false);
     const noDate = validateBackup({ ...envelope({}), exportedAt: undefined });
     expect(noDate.ok).toBe(false);
+  });
+
+  it('validates the series timeline and report metadata (I3-06, I3-09)', () => {
+    const open = (over: object) => ({ id: 'open', calendar: 'gregorian', start_date: '2026-09-01', end_date: null, created_at: 't', ...over });
+    expect(validateBackup(envelope({ report_series: [] })).ok).toBe(false); // no open series → no reports ever
+    expect(validateBackup(envelope({ report_series: [open({}), open({ id: 'open2', start_date: '2026-09-05' })] })).ok).toBe(false); // two open
+    expect(validateBackup(envelope({ report_series: [open({ calendar: 'jalali' })] })).ok).toBe(false); // disagrees with the profile
+    expect(validateBackup(envelope({ report_series: [open({ start_date: '2026-08-01' })] })).ok).toBe(false); // before the profile existed
+    const closed = { id: 'closed', calendar: 'jalali', start_date: '2026-09-01', end_date: '2026-09-10', created_at: 't' };
+    expect(validateBackup(envelope({ report_series: [closed, open({ start_date: '2026-09-11' })] })).ok).toBe(true);
+    expect(validateBackup(envelope({ report_series: [closed, open({ start_date: '2026-09-10' })] })).ok).toBe(false); // overlap
+    const report = (over: object) => ({ id: 'r1', series_id: 'series-open', calendar: 'gregorian', period_key: 'g:2026-09', period_start: '2026-09-01', period_end: '2026-09-30', state: 'complete', calc_version: 1, rules_key: 'k', inputs_json: '{}', source_fingerprint: 'f', results_json: '{}', computed_at: 't', created_at: 't', updated_at: 't', ...over });
+    expect(validateBackup(envelope({ report: [report({})] })).ok).toBe(true);
+    expect(validateBackup(envelope({ report: [report({ period_start: '2026-01-01', period_end: '2026-01-31' })] })).ok).toBe(false); // key says September, dates say January
+    expect(validateBackup(envelope({ report: [report({ calendar: 'jalali' })] })).ok).toBe(false); // not the series calendar
+  });
+
+  it('requires the latest revision muscles to match the library and forbids repeated muscles (I3-07)', () => {
+    const ex = { id: 'e1', name: 'Curl', search_key: 'curl', type: 'resistance', tracking_mode: 'per_hand', equipment: 'dumbbell', increment_kg: 2, rep_min: 8, rep_max: 12, benchmark: null, archived: 0, created_at: 't', updated_at: 't' };
+    const em = { exercise_id: 'e1', muscle: 'biceps', role: 'primary' };
+    const rev = { id: 'r1', exercise_id: 'e1', revision: 1, type: 'resistance', tracking_mode: 'per_hand', equipment: 'dumbbell', benchmark: null, muscles_json: '[["biceps","primary"]]', created_at: 't' };
+    expect(validateBackup(envelope({ exercise: [ex], exercise_muscle: [em], exercise_revision: [rev] })).ok).toBe(true);
+    const drifted = validateBackup(envelope({ exercise: [ex], exercise_muscle: [{ ...em, muscle: 'quads' }], exercise_revision: [rev] }));
+    expect(drifted.ok).toBe(false);
+    if (!drifted.ok) expect(drifted.errors.join('\n')).toMatch(/muscles do not match exercise_muscle/);
+    const repeated = validateBackup(envelope({ exercise: [ex], exercise_muscle: [em], exercise_revision: [{ ...rev, muscles_json: '[["biceps","primary"],["biceps","secondary"]]' }] }));
+    expect(repeated.ok).toBe(false);
   });
 
   it('restores a repeated workout whatever the row order (R01)', async () => {

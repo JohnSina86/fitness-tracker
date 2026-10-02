@@ -6,9 +6,12 @@ import { BACKUP_MAX_BYTES } from '@/db/backup/schema';
 import { dataGeneration, dataLock } from '@/db/lifecycle';
 import type { Db } from '@/db/types';
 import { decryptText, encryptText, isEncryptedEnvelope, WrongPasswordError, type EncryptedEnvelope } from './crypto';
-import { readPickedText, saveUserText, shareText, stamp, type SavedFile } from './files';
+import { readPickedText, readPrivateText, saveUserText, shareText, stamp, writePrivateText, type SavedFile } from './files';
 
 const native = () => Capacitor.isNativePlatform();
+
+/** Where the previous data is kept across an import: app-private, durable (not cache), never public. */
+const SAFETY_PATH = 'safety/pre-import-latest.json';
 
 export interface ExportResult {
   fileName: string;
@@ -94,25 +97,55 @@ export async function inspectBackup(text: string, password: string | null): Prom
   return v.ok ? { kind: 'ready', validation: v } : { kind: 'invalid', errors: v.errors };
 }
 
-export interface ImportResult {
-  /** The pre-import copy of the previous data, saved like a normal export so Import can pick it to undo. */
-  safety: { fileName: string; saved: SavedFile | null };
+/**
+ * Replaces all data with the validated backup. Snapshot, safety write and
+ * replacement run inside ONE database transaction: the connection's FIFO lock
+ * keeps every other writer out for the whole swap, so nothing saved meanwhile
+ * can be missing from the snapshot and then erased. The snapshot goes to
+ * app-private durable storage (never public, never the cache) and can be
+ * restored or shared from the Backup screen. Bumps the data generation.
+ */
+export function performImport(db: Db, validation: Extract<Validation, { ok: true }>): Promise<void> {
+  return dataLock.run(async () => {
+    await db.tx(async (t) => {
+      const current = await exportAll(t);
+      await writePrivateText(SAFETY_PATH, JSON.stringify(current));
+      await importAll(t, validation.envelope);
+    });
+    dataGeneration.current += 1;
+  });
 }
 
-/**
- * Replaces all data with the validated backup. The previous data is first
- * saved as an ordinary, user-visible export (Documents, or the cache when
- * Documents is refused), so a mistaken import can be undone with Import.
- * Runs under the shared data lock and bumps the data generation so nothing
- * computed from the old rows survives the swap.
- */
-export function performImport(db: Db, validation: Extract<Validation, { ok: true }>): Promise<ImportResult> {
-  return dataLock.run(async () => {
-    const current = await exportAll(db);
-    const fileName = `fitness-tracker-pre-import-${stamp()}.json`;
-    const saved = await saveUserText(`FitnessTracker/${fileName}`, JSON.stringify(current));
-    await importAll(db, validation.envelope);
-    dataGeneration.current += 1;
-    return { safety: { fileName, saved } };
-  });
+export interface SafetyCopy {
+  exportedAt: string;
+  text: string;
+}
+
+/** The private pre-import copy, if one exists. Its validity is checked on restore, not here. */
+export async function latestSafetyCopy(): Promise<SafetyCopy | null> {
+  const text = await readPrivateText(SAFETY_PATH);
+  if (!text) return null;
+  try {
+    const parsed = JSON.parse(text) as { exportedAt?: unknown };
+    return { exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : '', text };
+  } catch {
+    return null;
+  }
+}
+
+/** Undo the last import: the private copy is validated and swapped in like any backup (the data it replaces becomes the new private copy). */
+export async function restoreSafetyCopy(db: Db): Promise<Validation> {
+  const copy = await latestSafetyCopy();
+  if (!copy) return { ok: false, errors: ['no_safety_copy'] };
+  const inspection = await inspectBackup(copy.text, null);
+  if (inspection.kind !== 'ready') return { ok: false, errors: inspection.kind === 'invalid' ? inspection.errors : ['decrypt_failed'] };
+  await performImport(db, inspection.validation);
+  return inspection.validation;
+}
+
+export async function shareSafetyCopy(title: string): Promise<boolean> {
+  const copy = await latestSafetyCopy();
+  if (!copy) return false;
+  await shareText(`fitness-tracker-pre-import-${copy.exportedAt.replace(/[:.]/g, '-') || stamp()}.json`, copy.text, title);
+  return true;
 }

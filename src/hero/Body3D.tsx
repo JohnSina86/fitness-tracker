@@ -197,18 +197,20 @@ function Body({ sex, state, selected, onSelect, reducedMotion, active }: Omit<Pr
 
 /**
  * Sustained frame-budget monitor: the mean frame time over each rendered
- * second, counted only across consecutive frames (gaps longer than 250 ms are
- * idle time under the demand loop, not slowness). `seconds` consecutive
- * seconds over `budgetMs` call `onSustainedMiss` once; a single good second
- * resets the count. drei's PerformanceMonitor is kept for quality only: its
- * `flipflops` counter increments on good batches too, so its `onFallback` is
- * not evidence of poor performance.
+ * second. A frame slower than a second is treated as idle time under the
+ * demand loop (nothing was being drawn), anything faster counts, so a device
+ * crawling at 3 fps (330 ms frames) does reach the threshold. `seconds`
+ * consecutive seconds over `budgetMs` call `onSustainedMiss` once; a single
+ * good second resets the count. drei's PerformanceMonitor is kept for quality
+ * only: its `flipflops` counter increments on good batches too, so its
+ * `onFallback` is not evidence of poor performance.
  */
+const IDLE_GAP_S = 1;
 function FrameBudget({ budgetMs, seconds, onSustainedMiss }: { budgetMs: number; seconds: number; onSustainedMiss: () => void }) {
   const acc = useRef({ time: 0, frames: 0, badSeconds: 0, fired: false });
   useFrame((_, dt) => {
     const a = acc.current;
-    if (a.fired || dt > 0.25) return;
+    if (a.fired || dt > IDLE_GAP_S) return;
     a.time += dt;
     a.frames += 1;
     if (a.time < 1) return;

@@ -206,6 +206,20 @@ describe('workoutRepo', () => {
     expect((await workoutRepo.lastSession(db, squatId))!.mode).toBe('weighted'); // the revision it was logged under
   });
 
+  it('lastSession sees every occurrence of the exercise in the session (I3-10)', async () => {
+    const w = await workoutRepo.createDraft(db, { localDate: '2026-09-20', tzName: 'UTC' });
+    const first = await workoutRepo.addEntry(db, w.id, squatId);
+    await workoutRepo.addSet(db, first.id, { reps: 3, loadKg: 100, rpe: 10 }); // missed rep_min 5
+    const again = await workoutRepo.addEntry(db, w.id, squatId);
+    await workoutRepo.addSet(db, again.id, { reps: 8, loadKg: 90, rpe: 8 });
+    await workoutRepo.complete(db, w.id);
+    const last = (await workoutRepo.lastSession(db, squatId))!;
+    expect(last.sets.map((s) => s.reps)).toEqual([3, 8]);
+    // Rule 1 (missed reps) must win over the later top-of-range set.
+    const { suggestNext } = await import('@/domain/progression');
+    expect(suggestNext({ mode: 'weighted', incrementKg: 2.5, repMin: 5, repMax: 8 }, last.sets)).toMatchObject({ rule: 'missed_reps_reduce' });
+  });
+
   it('a completed workout cannot lose its last performed entry (R12)', async () => {
     const w = await workoutRepo.createDraft(db, { localDate: '2026-10-01', tzName: 'UTC' });
     const e = await workoutRepo.addEntry(db, w.id, squatId);

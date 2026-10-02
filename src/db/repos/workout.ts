@@ -487,29 +487,36 @@ export const workoutRepo = {
    * modes (a load means something else once an exercise changes mode).
    */
   async lastSession(db: DbExecutor, exerciseId: string, beforeDate?: LocalDate): Promise<{ workoutId: string; localDate: LocalDate; mode: TrackingMode; sets: WorkingSet[]; cardio: CardioEntry | null } | null> {
-    const row = (
-      await db.query<{ id: string; local_date: string; we_id: string; mode: TrackingMode }>(
-        `SELECT w.id, w.local_date, we.id AS we_id, r.tracking_mode AS mode FROM workout w
-         JOIN workout_exercise we ON we.workout_id = w.id
-         JOIN exercise_revision r ON r.id = we.exercise_revision_id
-         WHERE w.status = 'completed' AND we.exercise_id = ? ${beforeDate ? 'AND w.local_date < ?' : ''}
-         ORDER BY w.local_date DESC, w.started_at DESC, we.position DESC LIMIT 1`,
+    // The latest completed workout containing the exercise, then EVERY entry of
+    // that exercise in it (an exercise can appear more than once in a session),
+    // in position order. Entries logged under another tracking mode than the
+    // last one are left out: their loads mean something else.
+    const w = (
+      await db.query<{ id: string; local_date: string }>(
+        `SELECT w.id, w.local_date FROM workout w
+         WHERE w.status = 'completed' AND EXISTS (SELECT 1 FROM workout_exercise we WHERE we.workout_id = w.id AND we.exercise_id = ?)
+         ${beforeDate ? 'AND w.local_date < ?' : ''}
+         ORDER BY w.local_date DESC, w.started_at DESC LIMIT 1`,
         beforeDate ? [exerciseId, beforeDate] : [exerciseId],
       )
     )[0];
-    if (!row) return null;
-    const rows = await db.query<SetRow>("SELECT * FROM set_entry WHERE workout_exercise_id = ? AND set_type = 'working' ORDER BY position", [row.we_id]);
-    const c = (await db.query<CardioRow>('SELECT * FROM cardio_entry WHERE workout_exercise_id = ?', [row.we_id]))[0];
-    return {
-      workoutId: row.id,
-      localDate: row.local_date,
-      mode: row.mode,
-      sets: rows
-        .map(setFromRow)
-        .filter((s) => isPerformedSet(row.mode, s))
-        .map((s) => ({ reps: s.reps, loadKg: s.loadKg, seconds: s.seconds, rpe: s.rpe })),
-      cardio: c ? { id: c.id, plannedDurationMin: c.planned_duration_min, durationMin: c.duration_min, avgHr: c.avg_hr, hrFlag: c.hr_flag === 1 } : null,
-    };
+    if (!w) return null;
+    const entries = await db.query<{ we_id: string; mode: TrackingMode }>(
+      `SELECT we.id AS we_id, r.tracking_mode AS mode FROM workout_exercise we JOIN exercise_revision r ON r.id = we.exercise_revision_id
+       WHERE we.workout_id = ? AND we.exercise_id = ? ORDER BY we.position`,
+      [w.id, exerciseId],
+    );
+    const mode = entries[entries.length - 1]!.mode;
+    const sets: WorkingSet[] = [];
+    let cardio: CardioEntry | null = null;
+    for (const e of entries) {
+      if (e.mode !== mode) continue;
+      const rows = await db.query<SetRow>("SELECT * FROM set_entry WHERE workout_exercise_id = ? AND set_type = 'working' ORDER BY position", [e.we_id]);
+      for (const s of rows.map(setFromRow)) if (isPerformedSet(mode, s)) sets.push({ reps: s.reps, loadKg: s.loadKg, seconds: s.seconds, rpe: s.rpe });
+      const c = (await db.query<CardioRow>('SELECT * FROM cardio_entry WHERE workout_exercise_id = ?', [e.we_id]))[0];
+      if (c) cardio = { id: c.id, plannedDurationMin: c.planned_duration_min, durationMin: c.duration_min, avgHr: c.avg_hr, hrFlag: c.hr_flag === 1 };
+    }
+    return { workoutId: w.id, localDate: w.local_date, mode, sets, cardio };
   },
 
   /**

@@ -150,6 +150,20 @@ describe('ensureReports', () => {
     expect(after!.sourceFingerprint).not.toBe(before!.sourceFingerprint); // computed with the profile read from the DB
   });
 
+  it('a closed series never publishes a month that has not ended (I3-08)', async () => {
+    await db.run("UPDATE report_series SET end_date = '2026-10-31'"); // an imported future end date
+    await db.run("INSERT INTO report_series (id, calendar, start_date, end_date, created_at) VALUES ('next', 'gregorian', '2026-11-01', NULL, 't')");
+    const all = await ensureReports(db, '2026-10-02');
+    expect(all.map((r) => r.periodKey)).toEqual(['g:2026-09']); // October is not over
+  });
+
+  it('recomputation rewrites a report\'s calendar and bounds from the computed period (I3-09)', async () => {
+    await ensureReports(db, '2026-10-02');
+    await db.run("UPDATE report SET period_start = '2026-01-01', period_end = '2026-01-31', state = 'stale'");
+    const [r] = await ensureReports(db, '2026-10-02');
+    expect([r!.periodStart, r!.periodEnd, r!.calendar]).toEqual(['2026-09-01', '2026-09-30', 'gregorian']);
+  });
+
   it('a stale (imported) report is recomputed on open', async () => {
     const [r] = await ensureReports(db, '2026-10-02');
     await db.run("UPDATE report SET state = 'stale'");

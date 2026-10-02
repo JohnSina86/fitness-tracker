@@ -96,11 +96,13 @@ export const reportRepo = {
         [newId(), existing.id, existing.calcVersion, existing.rulesKey, JSON.stringify(existing.inputs), existing.sourceFingerprint, JSON.stringify(existing.results), existing.computedAt, nowIso()],
       );
       const state: ReportState = next.results.eligibility.eligible ? 'complete' : 'insufficient';
+      // Calendar and bounds are rewritten from the computed period, so an imported row with inconsistent metadata is corrected, not perpetuated.
+      const p = next.results.period;
       await t.run(
-        'UPDATE report SET state = ?, calc_version = ?, rules_key = ?, inputs_json = ?, source_fingerprint = ?, results_json = ?, computed_at = ?, updated_at = ? WHERE id = ?',
-        [state, next.results.calcVersion, next.results.rulesKey, JSON.stringify(next.inputs), next.sourceFingerprint, JSON.stringify(next.results), nowIso(), nowIso(), existing.id],
+        'UPDATE report SET state = ?, calendar = ?, period_key = ?, period_start = ?, period_end = ?, calc_version = ?, rules_key = ?, inputs_json = ?, source_fingerprint = ?, results_json = ?, computed_at = ?, updated_at = ? WHERE id = ?',
+        [state, p.calendar, p.key, p.start, p.end, next.results.calcVersion, next.results.rulesKey, JSON.stringify(next.inputs), next.sourceFingerprint, JSON.stringify(next.results), nowIso(), nowIso(), existing.id],
       );
-      return (await reportRepo.get(t, existing.seriesId, existing.periodKey))!;
+      return (await reportRepo.get(t, existing.seriesId, p.key))!;
     });
   },
 

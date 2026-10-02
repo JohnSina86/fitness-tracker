@@ -106,7 +106,8 @@ export function SettingsScreen() {
           hint={t('onboarding.restingHrHint')}
           onChange={(v) => {
             setRestingHr(v);
-            if (v !== null && v >= 25 && v <= 150) void restingHrRepo.set(db, clock.get().today(), v).then(flash);
+            // Only a whole number inside the stored range is written (the field rounds on blur, but the app may close before that).
+            if (v !== null && Number.isInteger(v) && v >= 25 && v <= 150) void restingHrRepo.set(db, clock.get().today(), v).then(flash);
           }}
         />
       </section>

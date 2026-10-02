@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
 import { useDb } from '@/app/db';
 import { useProfileStore } from '@/app/profileStore';
 import { fmtNum } from '@/i18n/format';
-import { exportBackup, inspectBackup, performImport, pickBackupFile, shareBackup, type ExportResult, type ImportResult, type Inspection } from '@/platform/backup';
+import { exportBackup, inspectBackup, latestSafetyCopy, performImport, pickBackupFile, restoreSafetyCopy, shareBackup, shareSafetyCopy, type ExportResult, type Inspection, type SafetyCopy } from '@/platform/backup';
 import { reconcileNotifications } from '@/platform/notifications';
 
 /**
@@ -27,7 +27,40 @@ export function BackupSection() {
   const [picked, setPicked] = useState<{ name: string; text: string } | null>(null);
   const [inspection, setInspection] = useState<Inspection | null>(null);
   const [importPassword, setImportPassword] = useState('');
-  const [imported, setImported] = useState<ImportResult | null>(null);
+  const [imported, setImported] = useState(false);
+  const [safety, setSafety] = useState<SafetyCopy | null>(null);
+  const refreshSafety = useCallback(() => void latestSafetyCopy().then(setSafety), []);
+  useEffect(() => {
+    refreshSafety();
+  }, [refreshSafety]);
+
+  /** After any replacement: reload the profile, re-plan reminders, refresh the safety-copy state. */
+  const afterReplace = async () => {
+    await load(db);
+    const p = useProfileStore.getState().profile;
+    if (p) await reconcileNotifications(db, p);
+    setPicked(null);
+    setInspection(null);
+    refreshSafety();
+  };
+
+  const doRestore = async () => {
+    if (!window.confirm(t('backup.restoreConfirm'))) return;
+    setBusy('import');
+    setError(null);
+    try {
+      const v = await restoreSafetyCopy(db);
+      if (!v.ok) setError(v.errors.map(errorText).join(' '));
+      else {
+        await afterReplace();
+        setImported(true);
+      }
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const doExport = async () => {
     setBusy('export');
@@ -72,14 +105,10 @@ export function BackupSection() {
     setBusy('import');
     setError(null);
     try {
-      const result = await performImport(db, inspection.validation);
-      await load(db);
-      const p = useProfileStore.getState().profile;
-      if (p) await reconcileNotifications(db, p);
-      setPicked(null);
-      setInspection(null);
-      // Stay here: the user must see where the pre-import copy went before moving on.
-      setImported(result);
+      await performImport(db, inspection.validation);
+      await afterReplace();
+      // Stay here: the user must see that the previous data is kept and how to get it back.
+      setImported(true);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -150,8 +179,18 @@ export function BackupSection() {
 
       {imported && (
         <div className="cyber-card stack" role="status">
-          <p>{t('backup.safetySaved', { name: imported.safety.fileName, where: imported.safety.saved?.location === 'documents' ? 'Documents/FitnessTracker' : imported.safety.saved?.location === 'cache' ? t('backup.title') : '—' })}</p>
+          <p>{t('backup.replaced')}</p>
           <button type="button" className="cyber-btn" onClick={() => navigate('/', { replace: true })}>{t('common.done')}</button>
+        </div>
+      )}
+
+      {safety && (
+        <div className="stack">
+          <p className="hint">{t('backup.safetyKept', { date: safety.exportedAt.slice(0, 10) || '—' })}</p>
+          <div className="row">
+            <button type="button" className="cyber-btn ghost" disabled={busy !== null} onClick={() => void doRestore()}>{t('backup.restorePrevious')}</button>
+            <button type="button" className="cyber-btn ghost" disabled={busy !== null} onClick={() => void shareSafetyCopy(t('backup.title'))}>{t('backup.shareCopy')}</button>
+          </div>
         </div>
       )}
 

@@ -18,6 +18,23 @@ export async function writePrivateText(path: string, text: string): Promise<stri
   return r.uri;
 }
 
+/** Reads an app-private file written by `writePrivateText`; null when it does not exist. */
+export async function readPrivateText(path: string): Promise<string | null> {
+  if (!native()) {
+    try {
+      return localStorage.getItem(`ft:file:${path}`);
+    } catch {
+      return null;
+    }
+  }
+  try {
+    const r = await Filesystem.readFile({ path, directory: Directory.Data, encoding: Encoding.UTF8 });
+    return typeof r.data === 'string' ? r.data : await r.data.text();
+  } catch {
+    return null;
+  }
+}
+
 export interface SavedFile {
   uri: string;
   /** `documents` is user-visible and importable later; `cache` is reachable only through Share. */

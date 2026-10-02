@@ -5,7 +5,11 @@ import { useProfile } from '@/app/profileStore';
 import { exerciseRepo, ExerciseError, type Exercise, type ExerciseInput } from '@/db/repos/exercise';
 import { ExerciseForm } from './ExerciseForm';
 
-/** The user's own exercise list: search, create, edit, archive. Starts empty by design. */
+/**
+ * The user's own exercise list: search, create, edit, archive. Starts empty by
+ * design. Archive/Restore only toggle the flag; permanent deletion is its own
+ * labelled action and is refused for an exercise any workout refers to.
+ */
 export function ExerciseLibraryScreen() {
   const { t } = useTranslation();
   const db = useDb();
@@ -15,6 +19,7 @@ export function ExerciseLibraryScreen() {
   const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<Exercise | 'new' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setItems(await exerciseRepo.search(db, query, { includeArchived: showArchived }));
@@ -36,8 +41,17 @@ export function ExerciseLibraryScreen() {
     }
   };
 
-  const archive = async (ex: Exercise) => {
-    if (!(await exerciseRepo.deleteUnused(db, ex.id))) await exerciseRepo.setArchived(db, ex.id, !ex.archived);
+  const toggleArchived = async (ex: Exercise) => {
+    setNotice(null);
+    await exerciseRepo.setArchived(db, ex.id, !ex.archived);
+    await refresh();
+  };
+
+  const remove = async (ex: Exercise) => {
+    setNotice(null);
+    if (!window.confirm(t('exercise.confirmDelete', { name: ex.name }))) return;
+    const deleted = await exerciseRepo.deleteUnused(db, ex.id);
+    if (!deleted) setNotice(t('exercise.errors.in_use'));
     await refresh();
   };
 
@@ -60,6 +74,7 @@ export function ExerciseLibraryScreen() {
             <input id="ex-archived" type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
             <label htmlFor="ex-archived" style={{ textTransform: 'none', letterSpacing: 0 }}>{t('exercise.showArchived')}</label>
           </div>
+          {notice && <p className="hint" role="status">{notice}</p>}
           {items.length === 0 && <p className="muted">{query ? t('exercise.noMatch') : t('exercise.empty')}</p>}
           <ul className="list">
             {items.map((ex) => (
@@ -70,13 +85,16 @@ export function ExerciseLibraryScreen() {
                     <div className="hint">
                       {t(`exercise.modes.${ex.trackingMode}`)}
                       {ex.benchmark && <> · {t(`exercise.benchmarks.${ex.benchmark}`)}</>}
-                      {ex.muscles.filter((m) => m.role === 'primary').map((m) => <> · {t(`muscles.${m.muscle}`)}</>)}
+                      {ex.muscles.filter((m) => m.role === 'primary').map((m) => <span key={m.muscle}> · {t(`muscles.${m.muscle}`)}</span>)}
                       {ex.archived && <> · {t('exercise.archived')}</>}
                     </div>
                   </div>
                   <div className="row">
                     <button type="button" className="cyber-btn ghost" onClick={() => setEditing(ex)}>{t('exercise.edit')}</button>
-                    <button type="button" className="cyber-btn ghost" onClick={() => void archive(ex)}>{ex.archived ? t('exercise.unarchive') : t('exercise.archive')}</button>
+                    <button type="button" className="cyber-btn ghost" onClick={() => void toggleArchived(ex)}>{ex.archived ? t('exercise.unarchive') : t('exercise.archive')}</button>
+                    {ex.archived && (
+                      <button type="button" className="cyber-btn ghost" onClick={() => void remove(ex)}>{t('exercise.delete')}</button>
+                    )}
                   </div>
                 </div>
               </li>
