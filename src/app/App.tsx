@@ -5,7 +5,10 @@ import { DbProvider, useDb } from './db';
 import { useProfile, useProfileStore } from './profileStore';
 import { Shell } from './Shell';
 import { CheckinScreen } from '@/features/checkin/CheckinScreen';
+import { ExerciseLibraryScreen } from '@/features/exercises/ExerciseLibraryScreen';
 import { HomeScreen } from '@/features/home/HomeScreen';
+import { WorkoutScreen } from '@/features/workouts/WorkoutScreen';
+import { WorkoutsScreen } from '@/features/workouts/WorkoutsScreen';
 import { listenForTaps, reconcileNotifications } from '@/platform/notifications';
 import { OnboardingScreen } from '@/features/onboarding/OnboardingScreen';
 import { SettingsScreen } from '@/features/settings/SettingsScreen';
@@ -72,7 +75,9 @@ const router = createHashRouter([
         children: [
           { path: '/', element: <HomeScreen /> },
           { path: '/checkin', element: <CheckinScreen /> },
-          { path: '/workouts', element: <Placeholder name="Workouts" /> },
+          { path: '/workouts', element: <WorkoutsScreen /> },
+          { path: '/workouts/:id', element: <WorkoutScreen /> },
+          { path: '/exercises', element: <ExerciseLibraryScreen /> },
           { path: '/trends', element: <Placeholder name="Trends" /> },
           { path: '/report', element: <Placeholder name="Report" /> },
           { path: '/settings', element: <SettingsScreen /> },

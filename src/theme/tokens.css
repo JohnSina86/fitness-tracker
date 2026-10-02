@@ -180,6 +180,24 @@ select.cyber-input option { background: var(--ui-surface); color: var(--ui-text)
 .stepper .row .cyber-btn { flex: 1; }
 a.cyber-btn { text-decoration: none; }
 
+/* Lists, chips, set table */
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.cyber-btn.wide { width: 100%; justify-content: flex-start; text-transform: none; letter-spacing: 0; }
+.cyber-btn.small { min-height: 40px; min-width: 40px; padding: 6px 10px; }
+.chip { min-height: 44px; padding: 8px 12px; background: transparent; color: var(--ui-text-muted); border: 1px solid var(--ui-border-muted); font: 500 0.875rem var(--ui-font-body); cursor: pointer; }
+.chip.primary { color: var(--ui-on-accent); background: var(--ui-accent); border-color: var(--ui-accent); }
+.chip.secondary { color: var(--ui-text); border-color: var(--ui-border); }
+.chip small { font-size: 0.75rem; }
+.seg.muscles { gap: 6px; }
+.sets { display: flex; flex-direction: column; gap: 6px; }
+.set-head, .set-row { display: grid; grid-template-columns: 1.5rem 5.5rem 1fr 1fr 4rem auto; gap: 6px; align-items: center; }
+.set-row.cardio, .set-row.cardio + .set-head { grid-template-columns: 1fr 1fr; }
+.sets .set-head { font: 600 0.6875rem var(--ui-font-display); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ui-text-muted); }
+html[dir="rtl"] .sets .set-head { letter-spacing: 0; text-transform: none; }
+.cyber-input.compact { min-height: 44px; padding: 6px 8px; font-size: 1rem; width: 100%; }
+.set-row.performed .cyber-input.compact { border-color: var(--ui-cyan); }
+textarea.cyber-input { resize: vertical; font-family: var(--ui-font-body); }
+
 /* Bottom tab bar */
 .tabbar {
   position: fixed; inset-inline: 0; bottom: 0; z-index: 10;
