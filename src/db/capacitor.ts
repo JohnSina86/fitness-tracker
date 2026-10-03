@@ -124,7 +124,11 @@ async function ensureWebStore(sqlite: SQLiteConnection): Promise<void> {
     const { defineCustomElements } = await import('jeep-sqlite/loader');
     defineCustomElements(window);
     if (!document.querySelector('jeep-sqlite')) {
-      document.body.appendChild(document.createElement('jeep-sqlite'));
+      const el = document.createElement('jeep-sqlite') as HTMLElement & { wasmPath?: string };
+      // The wasm file ships in public/assets; resolve it from the build's base so the app also runs from a subfolder
+      // (the engine's own default is the site root, "/assets").
+      el.wasmPath = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets`;
+      document.body.appendChild(el);
     }
     await customElements.whenDefined('jeep-sqlite');
     await sqlite.initWebStore();
